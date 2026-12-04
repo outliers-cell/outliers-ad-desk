@@ -476,7 +476,7 @@ const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M", SERVER="Google Sheet
 const SRC={games:"Games!A1:T400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200"};
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["budget","Budget"]];
+const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["ask","Ask Claude"],["budget","Budget"]];
 const DAY=864e5;
 
 const S={games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
@@ -872,12 +872,62 @@ function viewBudget(){
   <section class="panel"><h3>Cost by month</h3><div class="bars">${Object.keys(months).sort().map(k=>`<div class="bar m"><span>${MON[+k.slice(5)-1]} ${k.slice(2,4)}</span><i style="width:${months[k]/mMax*100}%"></i><b style="width:auto">${money(months[k])}</b></div>`).join("")||'<div class="empty">No costs are entered yet. Put them in the Ref cost column and they show up here.</div>'}</div></section></div>`;
 }
 
+
+/* ---------- Ask Claude ---------- */
+const ASK_TYPES=["Add a game","Change a game (date, time, place)","Cancel a game","Draft an email to a team","Baseball volunteers","Update BAND / MaxPreps / GameChanger","Something else"];
+const VOL_HOME=["Scorebook / GameChanger","Pitch count","Field prep (chalk, bases)","Concessions","Gate / admission","PA / music","Umpire host","Field cleanup"];
+const VOL_AWAY=["Scorebook / GameChanger","Pitch count","Drivers / carpool"];
+function askTasks(){return S.tasks.filter(x=>/^claude:/i.test(x.title||"")).sort((a,b)=>(b.created||0)-(a.created||0));}
+function gLabel(g){return fmtD(g.d,true)+" "+(g.sport||"")+" "+(g.level||"")+" "+(g.ha==="Away"?"@ ":"vs ")+(g.opp||"");}
+function viewAsk(){
+  const w=S.canWrite===false||!S.dbOk?" disabled":"";
+  const up=S.games.filter(g=>upcoming(g)&&!/cancel/i.test(g.status||"")).sort(sortG);
+  const mine=askTasks();
+  const st=x=>x.status==="done"?pill("Done","ok"):x.status==="doing"?pill("Claude working / waiting","warn"):pill("New","info");
+  const bb=up.filter(g=>/baseball/i.test(g.sport||""));
+  const volCard=g=>{const t=mine.find(x=>(x.title||"").includes("["+g.id+"]"));const roles=g.ha==="Away"?VOL_AWAY:VOL_HOME;
+    return `<details class="panel" style="margin:0"><summary><b>${esc(gLabel(g))}</b> ${esc(g.status||"")} ${t?st(t):'<span class="dim">no volunteer answer yet</span>'}</summary>
+    <form class="volform filters" data-gid="${esc(g.id)}" autocomplete="off" style="margin-top:10px">
+      <div style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px 18px">${roles.map(r=>`<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="role" value="${esc(r)}"${w}> ${esc(r)}</label>`).join("")}
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="role" value="Not sure, Claude recommend"${w}> Not sure, recommend for me</label></div>
+      <label style="flex:2 1 260px">Anything else (how many people, times)<input type="text" name="vnote" placeholder="2 people for concessions, 4-7 PM"${w}></label>
+      <button class="btn pri" type="submit"${w}>Send to Claude</button></form></details>`;};
+  return head("Ask Claude","Leave Claude a request. Claude checks this list when Brett or Lara asks it to and writes back here.")+
+  (S.dbOk?"":'<div class="banner info">Requests need page storage, which is not available in this view.</div>')+
+  (S.saveMsg?`<div class="banner bad">${esc(S.saveMsg)}</div>`:"")+
+  `<section class="panel"><h3>How it works</h3>
+    <ol style="margin:0;padding-left:20px;line-height:1.7">
+      <li>Pick what you need and the sport. Pick the game if it is about a game already on the schedule.</li>
+      <li>Say it plainly, like you would in a text: "Move the 22 Mar MS game to 5:30 PM" or "South Wake confirmed 8 Mar."</li>
+      <li>Tap <b>Send to Claude</b>. Your request shows up below as <b>New</b>.</li>
+      <li>Claude updates the schedule and drafts any emails. It never sends emails or posts on its own. Brett or Lara review and send.</li>
+      <li>When it is finished the status turns <b>Done</b> and Claude's answer shows under your request.</li>
+    </ol></section>
+  <section class="panel"><h3>New request</h3>
+    <form id="askform" class="filters" autocomplete="off">
+      <label>What kind<select id="a-type"${w}>${ASK_TYPES.map(o=>`<option>${esc(o)}</option>`).join("")}</select></label>
+      <label>Sport<select id="a-sport"${w}><option value="">Pick a sport</option>${sports().map(o=>`<option>${esc(o)}</option>`).join("")}</select></label>
+      <label style="flex:2 1 260px;min-width:0;max-width:100%">Game (optional)<select id="a-game" style="width:100%;max-width:100%"${w}><option value="">Not about a listed game</option>${up.map(g=>`<option value="${esc(g.id)}">${esc(gLabel(g))}</option>`).join("")}</select></label>
+      <label style="flex:1 1 100%">What do you need?<textarea id="a-text" required rows="3" style="min-height:80px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px" placeholder="Example: Wake Warriors confirmed 22 Mar MS at our field, 5 PM. Please add it everywhere."${w}></textarea></label>
+      <label>Needed by<input type="date" id="a-due"${w}></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="a-urgent"${w}> Urgent</label>
+      <button class="btn pri" type="submit"${w}>Send to Claude</button>
+    </form></section>
+  <section class="panel"><h3>Baseball volunteers</h3>
+    <p class="dim" style="margin-top:0">For each baseball game, check what help we need. Claude confirms the list and makes sure a sign-up is posted in the baseball BAND group.</p>
+    <div style="display:grid;gap:8px">${bb.map(volCard).join("")||'<div class="empty">No upcoming baseball games yet. They show here as they are added.</div>'}</div></section>
+  <section class="panel"><h3>Requests</h3>
+    <div style="display:grid;gap:8px">${mine.map(x=>`<div class="card${x.priority==="high"?" hi":""}"><div class="tt">${esc((x.title||"").replace(/^claude:\s*/i,""))}</div>
+      <div class="m"><span>${esc(x.sport||"All sports")}</span>${st(x)}${x.due?`<span>Needed by ${esc(fmtD(isoToU(x.due)))}</span>`:""}</div>
+      ${x.notes?`<div class="m" style="white-space:pre-wrap">${esc(x.notes)}</div>`:""}</div>`).join("")||'<div class="empty">No requests yet.</div>'}</div></section>`;
+}
+
 /* ---------- render ---------- */
 function curView(){const h=(location.hash||"").replace("#","");return VIEWS.some(v=>v[0]===h)?h:"briefing";}
 function render(){
   const v=curView();
   $("nav").innerHTML=VIEWS.map(x=>`<a href="#${x[0]}" class="${x[0]===v?"on":""}"${x[0]===v?' aria-current="page"':""}>${x[1]}</a>`).join("");
-  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,budget:viewBudget}[v];
+  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,ask:viewAsk,budget:viewBudget}[v];
   let html="";try{html=fn();}catch(e){html=`<div class="banner bad">This section hit an error: ${esc(e.message)}</div>`;}
   $("main").innerHTML=html;
   renderBanners();
@@ -887,7 +937,7 @@ function render(){
 }
 function softRender(){
   const a=document.activeElement;
-  if(a&&(a.tagName==="TEXTAREA"||a.tagName==="INPUT"&&a.id&&a.id.startsWith("sf-")||a.id==="t-title"||a.id==="t-notes"||(a.closest&&a.closest(".fixcard,#fxnew")))){S.dirty=true;return;}
+  if(a&&(a.tagName==="TEXTAREA"||a.tagName==="INPUT"&&a.id&&a.id.startsWith("sf-")||a.id==="t-title"||a.id==="t-notes"||(a.closest&&a.closest("#askform,.volform"))||(a.closest&&a.closest(".fixcard,#fxnew")))){S.dirty=true;return;}
   render();
 }
 function renderBanners(){
@@ -1078,6 +1128,20 @@ document.addEventListener("submit",ev=>{
   if(ev.target.id==="fxnew"){ev.preventDefault();if(!db)return;const wrong=$("fn-wrong").value.trim();if(!wrong)return;
     const id="c"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
     db.doc("fixes/"+id).set({custom:true,sev:"MED",sport:$("fn-sport").value,date:$("fn-date").value,gid:$("fn-gid").value.trim(),wrong,decision:"",created:Date.now(),updated:Date.now()}).catch(()=>{});
+    ev.target.reset();return;}
+  if(ev.target.id==="askform"){ev.preventDefault();if(!db)return;
+    const txt=$("a-text").value.trim();if(!txt)return;
+    const gid=$("a-game").value,g=S.games.find(x=>x.id===gid),type=$("a-type").value;
+    const sp=$("a-sport").value||(g&&g.sport)||"";
+    const title="Claude: "+type+(g?" ["+g.id+"] "+gLabel(g):"")+" - "+txt.slice(0,80);
+    putTask({id:newId(),title,sport:sp,due:$("a-due").value||"",status:"todo",priority:$("a-urgent").checked?"high":"normal",notes:"Request: "+txt+(g?" | Game: "+g.id:"")+" | From: "+(me.name||me.email),created:Date.now()});
+    ev.target.reset();S.saveMsg="";return;}
+  if(ev.target.classList&&ev.target.classList.contains("volform")){ev.preventDefault();if(!db)return;
+    const g=S.games.find(x=>x.id===ev.target.dataset.gid);if(!g)return;
+    const roles=[...ev.target.querySelectorAll('input[name=role]:checked')].map(x=>x.value);
+    const note=ev.target.querySelector('input[name=vnote]').value.trim();
+    if(!roles.length&&!note)return;
+    putTask({id:newId(),title:"Claude: Baseball volunteers ["+g.id+"] "+gLabel(g),sport:g.sport||"Baseball",due:iso(g.d-7*DAY),status:"todo",priority:"normal",notes:"Request: volunteers needed: "+(roles.join(", ")||"see note")+(note?". "+note:"")+". Confirm sign-up is posted in the baseball BAND group. | From: "+(me.name||me.email),created:Date.now()});
     ev.target.reset();return;}
   if(ev.target.id!=="tform")return;ev.preventDefault();
   if(!db)return;
