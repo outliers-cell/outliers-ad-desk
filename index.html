@@ -472,6 +472,7 @@ if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.ser
 <script>
 (function(){
 "use strict";
+const me=new Proxy({},{get:(_,k)=>(window.__adMe?window.__adMe():{})[k]});
 const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M", SERVER="Google Sheets", TOOL="get_values";
 const SRC={games:"Games!A1:T400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200"};
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
