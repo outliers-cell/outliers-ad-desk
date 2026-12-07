@@ -378,7 +378,7 @@ async function readTab(c){
   const t=COLS[c].tab,last=String.fromCharCode(64+COLS[c].n);
   const r=await api("/values/"+enc(t+"!A2:"+last+"600"));
   const out={},idx={};
-  (r.values||[]).forEach((row,i)=>{const id=String(row[0]||"").trim();if(!id)return;const d=rowIn(c,row);if(d){out[id]=d;idx[id]=i+2;}});
+  (r.values||[]).forEach((row,i)=>{let id=String(row[0]||"").trim();if(!id)return;if(c==="strategy")id=slug(id);const d=rowIn(c,row);if(d){out[id]=d;idx[id]=i+2;}});
   docsCache[c]=out;docsCache[c+"#rows"]=idx;
   return out;
 }
@@ -726,6 +726,8 @@ function viewStrategy(){
         <div class="legend">${Object.entries(st).map(([k,n])=>`<span style="--c:${stCls(k)==="ok"?"var(--ok)":stCls(k)==="warn"?"var(--warn)":stCls(k)==="bad"?"var(--bad)":stCls(k)==="info"?"var(--cyan-fill)":"var(--line)"}">${esc(k)} ${n}</span>`).join("")}</div>
         <p style="margin:10px 0 0">Home ${homes}, away ${aways}, other ${gs.length-homes-aways}.</p></section>
       <section class="panel"><h3>Games by month</h3><div class="bars">${Object.keys(mon).sort().map(k=>`<div class="bar m"><span>${MON[+k.slice(5)-1]} ${k.slice(2,4)}</span><i style="width:${mon[k]/monMax*100}%"></i><b>${mon[k]}</b></div>`).join("")||'<div class="empty">No dated games.</div>'}</div></section>
+      ${(()=>{const lt=S.tasks.filter(t=>t.strat===sport);const open=lt.filter(t=>t.status!=="done").sort((a,b)=>(isoToU(a.due)??9e15)-(isoToU(b.due)??9e15));return lt.length?`<section class="panel"><h3>Linked to-dos<span>${lt.length-open.length} of ${lt.length} done</span></h3><div class="list">${open.slice(0,12).map(t=>`<div class="row" style="grid-template-columns:1fr auto"><div>${esc(t.title)}</div><div>${t.status==="doing"?pill("In progress","warn"):pill("To do","info")}</div></div>`).join("")||'<div class="empty">All done.</div>'}</div><p class="dim" style="margin:8px 0 0">Open the Tasks tab to work them. Status changes update this page and the Transition tab.</p></section>`:"";})()}
+      ${(doc.log&&doc.log.length)?`<section class="panel"><h3>Progress log<span>from Tasks</span></h3><div class="list">${doc.log.slice(0,15).map(l=>`<div class="row" style="grid-template-columns:1fr"><div>${esc(l)}</div></div>`).join("")}</div></section>`:""}
       <section class="panel"><h3>Gaps to close</h3><div class="list">${gaps.map(x=>`<div class="row" style="grid-template-columns:1fr auto"><div>${x[0]}</div><div>${x[1]?pill(String(x[1]),"warn"):pill("0","ok")}</div></div>`).join("")}</div></section>
       <section class="panel"><h3>Most-played opponents</h3><div class="list">${topOpp.map(([k,n])=>`<div class="row" style="grid-template-columns:1fr auto"><div>${esc(k)}</div><div class="num dim">${n} games</div></div>`).join("")||'<div class="empty">No opponents named yet.</div>'}</div></section>
     </aside></div>`;
@@ -840,7 +842,7 @@ function viewTasks(){
     const rm=S.open["rm"+x.id]?`<button class="btn sm" data-act="rm" data-id="${esc(x.id)}" style="border-color:var(--bad);color:var(--bad)"${w}>Confirm remove</button>`:`<button class="btn sm ghost" data-act="rmask" data-id="${esc(x.id)}"${w}>Remove</button>`;
     return `<div class="card${x.priority==="high"?" hi":""}${over?" over":""}"><div class="tt">${esc(x.title)}</div>
       <div class="m"><span>${esc(x.sport||"All sports")}</span>${u!=null?`<span>${over?"Overdue, ":"Due "}${esc(fmtD(u))}</span>`:""}${x.priority==="high"?"<span><b>High</b></span>":""}</div>
-      ${x.notes?`<div class="m">${esc(x.notes)}</div>`:""}<div class="a">${acts}${rm}</div></div>`;};
+      ${x.notes?`<div class="m" style="white-space:pre-wrap">${esc(x.notes)}</div>`:""}${(x.trans&&x.trans.length)||x.strat||x.url?`<div class="m">${linkTags(x)}</div>`:""}<div class="a">${acts}${rm}</div></div>`;};
   return head("Tasks","AD to-dos by sport. Everyone with edit access sees the same board.",`<div class="filters">${sel("tsport","Show",["All",...uniq([...sports(),...S.tasks.map(x=>x.sport).filter(Boolean)]).sort()],f.tsport)}</div>`)+
   (S.dbOk?"":'<div class="banner info">The task board needs page storage, which is not available in this view.</div>')+
   `<section class="panel"><h3>Add a task</h3>
@@ -941,9 +943,9 @@ function tBtn(x){
   return `<button class="btn sm${d?"":" pri"}" data-act="tdone" data-row="${x.row}" data-to="${d?"todo":"done"}">${d?"Reopen":"Mark done"}</button>`;
 }
 function tItem(x,track){
-  const d=x.status==="done";
+  const d=x.status==="done";const lt=S.tasks.filter(o=>(o.trans||[]).includes(x.id)),ld=lt.filter(o=>o.status==="done").length;
   return `<div class="card"><div class="tt">${esc(x.title)}</div>
-    <div class="m">${tLead(x)}${x.sport&&x.sport!=="All"?`<span>${esc(x.sport)}</span>`:""}${track?(d?pill("Done","ok"):pill("To do","info")):""}</div>
+    <div class="m">${tLead(x)}${x.sport&&x.sport!=="All"?`<span>${esc(x.sport)}</span>`:""}${track?(d?pill("Done","ok"):x.status==="doing"?pill("In progress","warn"):pill("To do","info")):""}${lt.length?`<span>${ld} of ${lt.length} linked tasks done</span>`:""}</div>
     <div class="m" style="white-space:pre-wrap">${esc(x.detail)}</div>
     ${track&&me.role==="admin"?`<div class="m">${tBtn(x)}</div>`:""}</div>`;
 }
@@ -1168,6 +1170,18 @@ async function gmailCheck(sc){
 }
 let stT=null;
 function newId(){return "t"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+function syncLinks(t,to){
+  try{
+  (t.trans||[]).forEach(tid=>{const x=S.trans.find(r=>r.id===tid);if(!x||me.role!=="admin"||!S.mcp)return;
+    const ls=S.tasks.map(o=>o.id===t.id?Object.assign({},o,{status:to}):o).filter(o=>(o.trans||[]).includes(tid));
+    const st=ls.length&&ls.every(o=>o.status==="done")?"done":ls.some(o=>o.status&&o.status!=="todo")?"doing":"todo";
+    if(st!==x.status){x.status=st;S.mcp.callTool(SERVER,"update_values",{spreadsheetId:SHEET,range:"Transition!I"+x.row+":L"+x.row,values:[[st,x.source||"",tStamp(),(me.name||me.email)+" (task)"]]}).catch(()=>{});}});
+  if(t.strat&&db&&S.dbOk){const id=slug(t.strat);const cur=Object.assign({},S.strat[id]||{});
+    const line=tStamp()+": "+(to==="done"?"Done":to==="doing"?"Started":"Reopened")+" - "+t.title+" ("+(me.name||me.email)+")";
+    cur.log=[line,...(cur.log||[])].slice(0,80);cur.sport=t.strat;cur.updated=Date.now();S.strat[id]=cur;db.doc("strategy/"+id).set(cur).catch(()=>{});}
+  }catch(e){}
+}
+function linkTags(x){return (x.trans||[]).map(id=>{const r=S.trans.find(o=>o.id===id);return `<span class="pill na" title="${esc(r?r.title:"")}">Transition ${esc(id)}</span>`;}).join("")+(x.strat?`<span class="pill na">Strategy: ${esc(x.strat)}</span>`:"")+(x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">Open email</a>`:"");}
 function putTask(t){return db.doc("tasks/"+t.id).set(t).catch(e=>{if(e.code==="invalid_argument"){S.canWrite=false;}S.saveMsg="Not saved ("+(e.code||"error")+")";softRender();});}
 
 /* ---------- events ---------- */
@@ -1180,7 +1194,7 @@ document.addEventListener("click",ev=>{
     S.mcp.callTool(SERVER,"update_values",{spreadsheetId:SHEET,range:"Transition!I"+row+":L"+row,values:[[to,x.source||"",tStamp(),me.name||me.email]]}).catch(e=>{x.status=old;S.saveMsg="Not saved ("+(e.code||"error")+")";render();});}}
   else if(a==="refresh"){S.mcp?S.mcp.invalidate().catch(()=>{}).then(()=>{}):location.reload();}
   else if(a==="strat"){saveStrat();S.f.strat=el.dataset.sport;render();}
-  else if(a==="mv"&&db){const t=S.tasks.find(x=>x.id===el.dataset.id);if(t){const n=Object.assign({},t,{status:el.dataset.to});delete n.id;putTask(Object.assign({id:t.id},n));}}
+  else if(a==="mv"&&db){const t=S.tasks.find(x=>x.id===el.dataset.id);if(t){const n=Object.assign({},t,{status:el.dataset.to,updated:Date.now()});delete n.id;putTask(Object.assign({id:t.id},n));syncLinks(t,el.dataset.to);}}
   else if(a==="rmask"){S.open["rm"+el.dataset.id]=true;render();}
   else if(a==="rm"&&db){db.doc("tasks/"+el.dataset.id).delete().catch(()=>{});delete S.open["rm"+el.dataset.id];}
   else if(a==="weekpack"&&db&&S.f.weekGame){
