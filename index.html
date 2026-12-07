@@ -476,11 +476,11 @@ const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M", SERVER="Google Sheet
 const SRC={games:"Games!A1:T400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200"};
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["ask","Ask Claude"],["budget","Budget"]];
+const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"]];
 const DAY=864e5;
 
-const S={games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
-  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:""},
+const S={trans:[],games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
+  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan"},
   open:{},saveMsg:"",dirty:false,mcp:null,mcpNull:false};
 
 /* ---------- helpers ---------- */
@@ -535,6 +535,8 @@ function parseRows(key,rows){
     S.comms=rows.slice(1).map(r=>{r=pad(r,8);return{dateStr:r[0],school:r[1],dir:r[2],channel:r[3],sport:r[4],season:r[5],summary:r[6],source:r[7],d:pd(r[0])};}).filter(c=>c.school);
   }else if(key==="ad"){
     S.ad=rows.slice(1).map(r=>{r=pad(r,8);return{school:r[0],ad:r[1],sport:r[2],season:r[3],status:r[4],last:pd(r[5]),out:pd(r[6]),inn:pd(r[7])};}).filter(c=>c.school);
+  }else if(key==="trans"){
+    S.trans=rows.slice(1).map((r,i)=>{r=pad(r,12);return{row:i+2,id:r[0],kind:r[1],when:r[2],sort:r[3],title:r[4],detail:r[5],sport:r[6],lead:r[7],status:r[8]||"",source:r[9],upd:r[10],by:r[11]};}).filter(x=>x.id&&x.kind);
   }else if(key==="fix"){
     S.fix=rows.slice(2).map((r,i)=>{r=pad(r,15);return{n:r[0],sev:r[1],check:r[2],sport:r[3],level:r[4],date:r[5],gid:r[6],wrong:r[7],tracker:r[8],band:r[9],mp:r[10],time:r[11],ha:r[12],opp:r[13],decision:r[14],row:i+3};}).filter(f=>f.sev||f.check);
   }
@@ -922,12 +924,91 @@ function viewAsk(){
       ${x.notes?`<div class="m" style="white-space:pre-wrap">${esc(x.notes)}</div>`:""}</div>`).join("")||'<div class="empty">No requests yet.</div>'}</div></section>`;
 }
 
+
+/* ---------- transition ---------- */
+const TKINDS=[["plan","Month by month"],["annual","Yearly cycle"],["coach","Coaching"],["rec","Recommendations"],["access","Access checklist"],["faq","Questions and answers"],["ask","Ask a question"]];
+const TRANS_RANGE="Transition!A1:L300";
+const HANDOFF=new Date(2027,4,15);
+function tStamp(){const d=new Date();return d.getDate()+" "+MON[d.getMonth()]+" "+String(d.getFullYear()).slice(2);}
+function tMonth(s){const m=String(s||"").match(/^(\d{4})-(\d{2})/);return m?MON[+m[2]-1]+" "+m[1]:String(s||"");}
+function tGames(sort){const m=String(sort||"").match(/^(\d{4})-(\d{2})/);if(!m)return 0;
+  return S.games.filter(g=>g.d&&!/cancel/i.test(g.status||"")&&new Date(g.d).getFullYear()===+m[1]&&new Date(g.d).getMonth()===+m[2]-1).length;}
+function tLead(x){return x.lead?`<span class="pill na">${esc(x.lead)}</span>`:"";}
+function tBtn(x){
+  if(me.role!=="admin")return "";
+  const d=x.status==="done";
+  return `<button class="btn sm${d?"":" pri"}" data-act="tdone" data-row="${x.row}" data-to="${d?"todo":"done"}">${d?"Reopen":"Mark done"}</button>`;
+}
+function tItem(x,track){
+  const d=x.status==="done";
+  return `<div class="card"><div class="tt">${esc(x.title)}</div>
+    <div class="m">${tLead(x)}${x.sport&&x.sport!=="All"?`<span>${esc(x.sport)}</span>`:""}${track?(d?pill("Done","ok"):pill("To do","info")):""}</div>
+    <div class="m" style="white-space:pre-wrap">${esc(x.detail)}</div>
+    ${track&&me.role==="admin"?`<div class="m">${tBtn(x)}</div>`:""}</div>`;
+}
+function tGroup(title,items,track,extra){
+  return `<section class="panel"><h3>${esc(title)}${extra||""}</h3><div style="display:grid;gap:8px">${items.map(x=>tItem(x,track)).join("")}</div></section>`;
+}
+function transQs(){return S.tasks.filter(x=>/^claude: transition question/i.test(x.title||"")).sort((a,b)=>(b.created||0)-(a.created||0));}
+function viewTransition(){
+  const wait=loadingOrNull(["trans"]);
+  const k=S.f.tkind||"plan";
+  const tabs=`<div class="tabs" role="tablist">${TKINDS.map(t=>`<button role="tab" class="${t[0]===k?"on":""}" data-act="tkind" data-k="${t[0]}">${esc(t[1])}</button>`).join("")}</div>`;
+  const now=new Date(),days=Math.ceil((HANDOFF-now)/DAY);
+  const track=S.trans.filter(x=>x.kind==="plan"||x.kind==="access");
+  const done=track.filter(x=>x.status==="done").length;
+  const banner=`<div class="banner info"><span>Brett stays through mid-May 2027, when boys volleyball and baseball finish. Handoff day is about 15 May${days>0?" ("+days+" days away)":""}. ${track.length?done+" of "+track.length+" plan and access items done.":""}</span></div>`;
+  const hd=head("Transition","Lara and Mike: what happens when, what to learn, and who to ask. Brett stays on until mid-May.");
+  if(wait)return hd+tabs+wait;
+  let body="";
+  if(k==="plan"){
+    const items=S.trans.filter(x=>x.kind==="plan").sort((a,b)=>String(a.sort).localeCompare(String(b.sort))||a.row-b.row);
+    const months=uniq(items.map(x=>x.sort));const cur=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
+    body=months.map(m=>{const g=tGames(m);
+      return tGroup(tMonth(m),items.filter(x=>x.sort===m),true,` <span class="dim" style="font-weight:400">${m===cur?"This month. ":""}${g?g+" game"+(g===1?"":"s")+" on the schedule":""}</span>`);}).join("")||'<div class="empty">No plan items yet.</div>';
+  }else if(k==="annual"){
+    const items=S.trans.filter(x=>x.kind==="annual").sort((a,b)=>(+a.sort)-(+b.sort)||a.row-b.row);
+    body=`<p class="dim">The year runs 1 Jul to 30 Jun. This is what repeats every year, in order. Each line says who leads it.</p>`+
+      tGroup("Duties by month",items.map(x=>Object.assign({},x,{title:x.when+": "+x.title})),false);
+  }else if(k==="coach"){
+    const items=S.trans.filter(x=>x.kind==="coach");
+    body=`<p class="dim">Coaching jobs that can move to coaches or parent volunteers so the Athletic Director keeps time for scheduling and money.</p>`+
+      uniq(items.map(x=>x.when)).map(sp=>tGroup(sp,items.filter(x=>x.when===sp),true)).join("");
+  }else if(k==="rec"){
+    const items=S.trans.filter(x=>x.kind==="rec").sort((a,b)=>(+a.sort)-(+b.sort));
+    body=`<p class="dim">Recommendations drawn from Brett's email, calendar and BAND history. Treat them as a starting point.</p>`+tGroup("Recommended",items.map(x=>Object.assign({},x,{title:x.title})),false);
+  }else if(k==="access"){
+    const items=S.trans.filter(x=>x.kind==="access").sort((a,b)=>(+a.sort)-(+b.sort));
+    body=`<p class="dim">Do not put passwords in this sheet, in email or in BAND. Use 2-step verification and a shared password manager.</p>`+
+      uniq(items.map(x=>x.when)).map(g=>tGroup(g,items.filter(x=>x.when===g),true)).join("");
+  }else if(k==="faq"){
+    const items=S.trans.filter(x=>x.kind==="faq").sort((a,b)=>(+a.sort)-(+b.sort));
+    const ans=transQs().filter(x=>x.status==="done");
+    body=`<section class="panel"><h3>Common questions</h3><div style="display:grid;gap:8px">${items.map(x=>`<details class="panel" style="margin:0"><summary><b>${esc(x.title)}</b></summary><div style="margin-top:8px;white-space:pre-wrap">${esc(x.detail)}</div></details>`).join("")}</div></section>`+
+      (ans.length?`<section class="panel"><h3>Answered by Claude</h3><div style="display:grid;gap:8px">${ans.map(x=>`<details class="panel" style="margin:0"><summary><b>${esc((x.title||"").replace(/^claude: transition question\s*-?\s*/i,""))}</b></summary><div style="margin-top:8px;white-space:pre-wrap">${esc(x.notes||"")}</div></details>`).join("")}</div></section>`:"");
+  }else{
+    const w=S.canWrite===false||!S.dbOk?" disabled":"",mine=transQs();
+    const st=x=>x.status==="done"?pill("Answered","ok"):x.status==="doing"?pill("Waiting on Brett","warn"):pill("New","info");
+    body=(S.dbOk?"":'<div class="banner info">Questions need page storage, which is not available in this view.</div>')+
+    (S.saveMsg?`<div class="banner bad">${esc(S.saveMsg)}</div>`:"")+
+    `<section class="panel"><h3>How it works</h3><ol style="margin:0;padding-left:20px;line-height:1.7">
+      <li>Type your question the way you would text it.</li><li>Tap <b>Send</b>. It shows below as <b>New</b>.</li>
+      <li>Claude answers when Brett or Lara says "check the app". If Claude does not know, the answer says <b>Ask Brett</b> and the status shows <b>Waiting on Brett</b>.</li>
+      <li>Answered questions also show under Questions and answers so the next person can read them.</li></ol></section>
+    <section class="panel"><h3>New question</h3><form id="tqform" class="filters" autocomplete="off">
+      <label style="flex:1 1 100%">Your question<textarea id="tq-text" required rows="3" style="min-height:80px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px" placeholder="Example: Who do I call when the gym is double booked?"${w}></textarea></label>
+      <button class="btn pri" type="submit"${w}>Send</button></form></section>
+    <section class="panel"><h3>Your questions</h3><div style="display:grid;gap:8px">${mine.map(x=>`<div class="card"><div class="tt">${esc((x.title||"").replace(/^claude: transition question\s*-?\s*/i,""))}</div><div class="m">${st(x)}</div>${x.notes?`<div class="m" style="white-space:pre-wrap">${esc(x.notes)}</div>`:""}</div>`).join("")||'<div class="empty">No questions yet.</div>'}</div></section>`;
+  }
+  return hd+banner+tabs+body;
+}
+
 /* ---------- render ---------- */
 function curView(){const h=(location.hash||"").replace("#","");return VIEWS.some(v=>v[0]===h)?h:"briefing";}
 function render(){
   const v=curView();
   $("nav").innerHTML=VIEWS.map(x=>`<a href="#${x[0]}" class="${x[0]===v?"on":""}"${x[0]===v?' aria-current="page"':""}>${x[1]}</a>`).join("");
-  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,ask:viewAsk,budget:viewBudget}[v];
+  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,transition:viewTransition,ask:viewAsk,budget:viewBudget}[v];
   let html="";try{html=fn();}catch(e){html=`<div class="banner bad">This section hit an error: ${esc(e.message)}</div>`;}
   $("main").innerHTML=html;
   renderBanners();
@@ -937,7 +1018,7 @@ function render(){
 }
 function softRender(){
   const a=document.activeElement;
-  if(a&&(a.tagName==="TEXTAREA"||a.tagName==="INPUT"&&a.id&&a.id.startsWith("sf-")||a.id==="t-title"||a.id==="t-notes"||(a.closest&&a.closest("#askform,.volform"))||(a.closest&&a.closest(".fixcard,#fxnew")))){S.dirty=true;return;}
+  if(a&&(a.tagName==="TEXTAREA"||a.tagName==="INPUT"&&a.id&&a.id.startsWith("sf-")||a.id==="t-title"||a.id==="t-notes"||(a.closest&&a.closest("#askform,.volform,#tqform"))||(a.closest&&a.closest(".fixcard,#fxnew")))){S.dirty=true;return;}
   render();
 }
 function renderBanners(){
@@ -1093,6 +1174,9 @@ document.addEventListener("click",ev=>{
   const el=ev.target.closest("[data-act]");if(!el)return;
   const a=el.dataset.act;
   if(a==="toggle"){S.open[el.dataset.id]=!S.open[el.dataset.id];render();}
+  else if(a==="tkind"){S.f.tkind=el.dataset.k;render();}
+  else if(a==="tdone"&&S.mcp){const row=+el.dataset.row,x=S.trans.find(t=>t.row===row);if(x){const to=el.dataset.to,old=x.status;x.status=to;render();
+    S.mcp.callTool(SERVER,"update_values",{spreadsheetId:SHEET,range:"Transition!I"+row+":L"+row,values:[[to,x.source||"",tStamp(),me.name||me.email]]}).catch(e=>{x.status=old;S.saveMsg="Not saved ("+(e.code||"error")+")";render();});}}
   else if(a==="refresh"){S.mcp?S.mcp.invalidate().catch(()=>{}).then(()=>{}):location.reload();}
   else if(a==="strat"){saveStrat();S.f.strat=el.dataset.sport;render();}
   else if(a==="mv"&&db){const t=S.tasks.find(x=>x.id===el.dataset.id);if(t){const n=Object.assign({},t,{status:el.dataset.to});delete n.id;putTask(Object.assign({id:t.id},n));}}
@@ -1129,6 +1213,10 @@ document.addEventListener("submit",ev=>{
     const id="c"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
     db.doc("fixes/"+id).set({custom:true,sev:"MED",sport:$("fn-sport").value,date:$("fn-date").value,gid:$("fn-gid").value.trim(),wrong,decision:"",created:Date.now(),updated:Date.now()}).catch(()=>{});
     ev.target.reset();return;}
+  if(ev.target.id==="tqform"){ev.preventDefault();if(!db)return;
+    const txt=$("tq-text").value.trim();if(!txt)return;
+    putTask({id:newId(),title:"Claude: Transition question - "+txt.slice(0,80),sport:"",due:"",status:"todo",priority:"normal",notes:"Request: "+txt+" | From: "+(me.name||me.email),created:Date.now()});
+    ev.target.reset();S.saveMsg="";return;}
   if(ev.target.id==="askform"){ev.preventDefault();if(!db)return;
     const txt=$("a-text").value.trim();if(!txt)return;
     const gid=$("a-game").value,g=S.games.find(x=>x.id===gid),type=$("a-type").value;
@@ -1175,6 +1263,8 @@ async function allowAll(){
     try{const r=await S.mcp.callTool(SERVER,TOOL,{spreadsheetId:SHEET,range:SRC[k]});handler(k)({type:"data",result:r});}
     catch(e){handler(k)({type:"error",error:e});}
   }
+  try{const r=await S.mcp.callTool(SERVER,TOOL,{spreadsheetId:SHEET,range:TRANS_RANGE});handler("trans")({type:"data",result:r});}
+  catch(e){handler("trans")({type:"error",error:e});}
 }
 async function boot(){
   render();
@@ -1192,6 +1282,7 @@ async function boot(){
     }
     if(!mcp){S.mcpNull=true;render();return;}
     S.mcp=mcp;
+    mcp.watchTool(SERVER,TOOL,{spreadsheetId:SHEET,range:TRANS_RANGE},handler("trans"),{refetchInterval:120000});
     Object.keys(SRC).forEach(k=>{
       mcp.watchTool(SERVER,TOOL,{spreadsheetId:SHEET,range:SRC[k]},handler(k),{refetchInterval:120000});
     });
