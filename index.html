@@ -474,13 +474,13 @@ if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.ser
 "use strict";
 const me=new Proxy({},{get:(_,k)=>(window.__adMe?window.__adMe():{})[k]});
 const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M", SERVER="Google Sheets", TOOL="get_values";
-const SRC={games:"Games!A1:T400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200"};
+const SRC={games:"Games!A1:T400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200",bud:"Budget!A1:H60"};
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"]];
 const DAY=864e5;
 
-const S={trans:[],games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
+const S={bud:[],budNotes:[],trans:[],games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
   f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan"},
   open:{},saveMsg:"",dirty:false,mcp:null,mcpNull:false};
 
@@ -538,6 +538,15 @@ function parseRows(key,rows){
     S.ad=rows.slice(1).map(r=>{r=pad(r,8);return{school:r[0],ad:r[1],sport:r[2],season:r[3],status:r[4],last:pd(r[5]),out:pd(r[6]),inn:pd(r[7])};}).filter(c=>c.school);
   }else if(key==="trans"){
     S.trans=rows.slice(1).map((r,i)=>{r=pad(r,12);return{row:i+2,id:r[0],kind:r[1],when:r[2],sort:r[3],title:r[4],detail:r[5],sport:r[6],lead:r[7],status:r[8]||"",source:r[9],upd:r[10],by:r[11]};}).filter(x=>x.id&&x.kind);
+  }else if(key==="bud"){
+    const f=v=>{const x=parseFloat(String(v).replace(/[^0-9.\-]/g,""));return isNaN(x)?null:x;};
+    const prog=[],notes=[];let inNotes=false;
+    rows.slice(1).forEach(r=>{r=pad(r,8);
+      if(r[0]==="Item"){inNotes=true;return;}
+      if(!r[0])return;
+      if(inNotes)notes.push({k:r[0],v:r[1]});
+      else prog.push({name:r[0],status:r[1],spent:f(r[2]),sbud:f(r[3]),pct:f(r[4]),inc:f(r[5]),ibud:f(r[6]),net:f(r[7])});});
+    S.bud=prog;S.budNotes=notes;
   }else if(key==="fix"){
     S.fix=rows.slice(2).map((r,i)=>{r=pad(r,15);return{n:r[0],sev:r[1],check:r[2],sport:r[3],level:r[4],date:r[5],gid:r[6],wrong:r[7],tracker:r[8],band:r[9],mp:r[10],time:r[11],ha:r[12],opp:r[13],decision:r[14],row:i+3};}).filter(f=>f.sev||f.check);
   }
@@ -861,9 +870,25 @@ function viewTasks(){
   <div class="board">${cols.map(([k,l])=>{const arr=ts.filter(x=>x.status===k).sort((a,b)=>(isoToU(a.due)??9e15)-(isoToU(b.due)??9e15));return `<div class="col"><h3>${l}<span>${arr.length}</span></h3>${arr.map(card).join("")||'<div class="empty">Nothing here.</div>'}</div>`;}).join("")}</div>`;
 }
 
+function budSection(){
+  if(!S.loaded.bud)return `<section class="panel"><h3>Budget vs actual</h3><div class="skel">${S.err.bud?"The Budget tab could not be read yet. See the notice above.":"Reading the Budget tab..."}</div></section>`;
+  const info=k=>{const o=S.budNotes.find(n=>n.k===k);return o?o.v:"";};
+  const m=v=>v==null?"":(v<0?"("+money(Math.round(-v))+")":money(Math.round(v)));
+  const tot=S.bud.find(p=>p.name==="Total")||{};
+  const rows=S.bud.filter(p=>p.name!=="Total");
+  const row=p=>`<tr${p.name==="Total"?' style="font-weight:700"':""}><td><b>${esc(p.name)}</b></td><td>${esc(p.status||"")}</td><td class="num">${m(p.spent)}</td><td class="num">${m(p.sbud)}</td><td class="num">${p.pct==null?"n/a":Math.round(p.pct*100)+"%"}</td><td class="num">${m(p.inc)}</td><td class="num">${m(p.ibud)}</td><td class="num">${p.net<0?pill(m(p.net),"warn"):m(p.net)}</td></tr>`;
+  const cash=parseFloat(String(info("Cash in Truist")).replace(/[^0-9.\-]/g,""));
+  const keys=["Girls Volleyball","Basketball","Boys Volleyball","Baseball","Fundraising"];
+  const notes=keys.map(k=>info(k)?`<p><b>${esc(k)}.</b> ${esc(info(k))}</p>`:"").join("")+(info("Year-end outlook")?`<p><b>Year-end outlook.</b> ${esc(info("Year-end outlook"))}</p>`:"");
+  return `<h3 style="margin:14px 0 8px">Budget vs actual, FY 26-27 <span class="dim" style="font-weight:400;font-size:13px">as of ${esc(info("As of"))}</span></h3>
+  <div class="strip"><div><b>${m(tot.inc)}</b><em>Income to date (budget ${m(tot.ibud)})</em></div><div><b>${m(tot.spent)}</b><em>Spent to date (budget ${m(tot.sbud)})</em></div><div><b>${m(tot.net)}</b><em>Net to date</em></div><div><b>${isNaN(cash)?"":m(cash)}</b><em>Cash in Truist</em></div></div>
+  <div class="tbl-box"><table style="min-width:640px"><thead><tr><th>Program</th><th>Status</th><th>Spent</th><th>Spending budget</th><th>% used</th><th>Income</th><th>Income budget</th><th>Net to date</th></tr></thead><tbody>${rows.map(row).join("")}${tot.name?row(tot):""}</tbody></table></div>
+  <section class="panel" style="margin-top:12px">${notes}<p class="dim" style="font-size:13px">${esc(info("Source"))} Edit the Budget tab in the Sheet or ask Claude to refresh it.</p></section>
+  <h3 style="margin:18px 0 8px">Officials cost (Games tab)</h3>`;
+}
 function viewBudget(){
   const wait=loadingOrNull(["games"]);
-  if(wait)return head("Budget","Officials cost from the Games tab.")+wait;
+  if(wait)return head("Budget","Budget vs actual from the Budget tab, officials cost from the Games tab.")+budSection()+wait;
   const by={};
   S.games.forEach(g=>{const k=g.sport||"Blank";const o=by[k]||(by[k]={n:0,withCost:0,total:0,missing:0,months:{}});o.n++;const c=num(g.ref);
     if(c!=null){o.withCost++;o.total+=c;if(g.d!=null){const d=dd(g.d);const mk=d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0");o.months[mk]=(o.months[mk]||0)+c;}}
@@ -871,7 +896,7 @@ function viewBudget(){
   const total=Object.values(by).reduce((s,o)=>s+o.total,0);
   const months={};Object.values(by).forEach(o=>Object.entries(o.months).forEach(([k,v])=>{months[k]=(months[k]||0)+v;}));
   const mMax=Math.max(1,...Object.values(months));
-  return head("Budget","Ref costs entered in the Games tab. Facility fees and travel are not in the sheet yet.")+
+  return head("Budget","Budget vs actual from the Budget tab, officials cost from the Games tab. Facility fees and travel are not in the Games tab.")+budSection()+
   `<div class="strip"><div><b>${money(total)}</b><em>Ref cost entered</em></div><div><b>${Object.values(by).reduce((s,o)=>s+o.withCost,0)}</b><em>Games with a cost</em></div><div><b>${Object.values(by).reduce((s,o)=>s+o.missing,0)}</b><em>Confirmed home games, no cost</em></div></div>
   <div class="two"><div class="tbl-box"><table style="min-width:520px"><thead><tr><th>Sport</th><th>Games</th><th>With cost</th><th>Total</th><th>Average</th><th>Home, confirmed, no cost</th></tr></thead><tbody>${Object.entries(by).sort().map(([k,o])=>`<tr><td><b>${esc(k)}</b></td><td class="num">${o.n}</td><td class="num">${o.withCost}</td><td class="num">${money(o.total)}</td><td class="num">${o.withCost?money(o.total/o.withCost):'<span class="dim">none</span>'}</td><td class="num">${o.missing?pill(String(o.missing),"warn"):pill("0","ok")}</td></tr>`).join("")}</tbody></table></div>
   <section class="panel"><h3>Cost by month</h3><div class="bars">${Object.keys(months).sort().map(k=>`<div class="bar m"><span>${MON[+k.slice(5)-1]} ${k.slice(2,4)}</span><i style="width:${months[k]/mMax*100}%"></i><b style="width:auto">${money(months[k])}</b></div>`).join("")||'<div class="empty">No costs are entered yet. Put them in the Ref cost column and they show up here.</div>'}</div></section></div>`;
