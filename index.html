@@ -174,6 +174,25 @@ tr.det td{background:var(--surface2);font-size:14px}
 .gnote{margin:0;color:var(--muted);font-size:13px}
 .who{font-size:12px;color:var(--muted);margin-right:8px}
 </style>
+<style>
+.inv-list{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))}
+.inv{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.inv.flag{border-color:var(--warn)}
+.inv.gone{opacity:.65}
+.inv .tt{font-weight:700;font-size:16px;overflow-wrap:anywhere}
+.inv .m{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--muted)}
+.inv .m b{color:var(--fg);font-weight:600}
+.inv .a{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap}
+.thumbs img{width:76px;height:76px;object-fit:cover;border-radius:6px;border:1px solid var(--line);cursor:pointer;background:var(--surface2)}
+.bigph{display:flex;flex-direction:column;gap:6px}
+.bigph img{max-width:100%;border-radius:8px;border:1px solid var(--line)}
+.inv-form{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));align-items:end}
+.inv-form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);min-width:0}
+.inv-form .wide{grid-column:1/-1}
+.photo-btn{position:relative;overflow:hidden}
+.photo-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+</style>
 </head>
 <body>
 
@@ -202,7 +221,9 @@ const COLS={
   tasks:{tab:"Tasks",n:12},
   strategy:{tab:"Strategy",n:6},
   fixes:{tab:"Fixes State",n:13},
-  scrubreq:{tab:"Scrub Requests",n:7}
+  scrubreq:{tab:"Scrub Requests",n:7},
+  inventory:{tab:"Inventory",n:17},
+  invphoto:{tab:"Inventory Photos",n:6}
 };
 let token=null,tokenExp=0,tc=null,me={email:"",name:"",role:"viewer",sport:""};
 const cache={};            // sheet name -> last values read (for sport lookups)
@@ -363,6 +384,8 @@ function rowOut(c,id,d){
   if(c==="tasks")r=[id,d.title||"",d.sport||"",d.owner||"",disp(d.due),d.status||"",d.priority||"",d.notes||"",disp(d.created),disp(d.updated),me.name||me.email];
   else if(c==="strategy")r=[d.sport||id,disp(d.updated),me.name||me.email,""];
   else if(c==="fixes")r=[id,d.gid||"",d.sport||"",d.time||"",d.ha||"",d.opp||"",d.decision||"",d.note||"",d.applied?"yes":"",d.verified?"yes":"",disp(d.updated),me.name||me.email];
+  else if(c==="inventory")r=[id,d.item||"",d.program||"",d.category||"",d.qty==null?"":d.qty,d.condition||"",d.location||"",d.custodian||"",d.acquired||"",d.checked||"",d.replaceBy||"",d.status||"",d.cost||"",d.notes||"",disp(d.updated),me.name||me.email];
+  else if(c==="invphoto")r=[id,d.item||"",d.program||"",disp(d.added),d.by||""];
   else r=[id,d.status||"",disp(d.requestedAt),disp(d.checkedAt),d.summary||""];
   while(r.length<n-1)r.push("");
   r.push(JSON.stringify(Object.assign({},d,c==="strategy"&&!d.sport?{}:{})));
@@ -391,7 +414,9 @@ function checkDocWrite(c,id,data){
   if(me.role==="admin")return;
   if(me.role==="viewer")throw denyWrite();
   if(c==="scrubreq")throw denyWrite();
-  const sport=c==="strategy"?(data&&data.sport)||id:(data&&data.sport)||((docsCache[c]||{})[id]||{}).sport;
+  const old=(docsCache[c]||{})[id]||{};
+  const sport=c==="strategy"?(data&&data.sport)||id:(data&&(data.sport||data.program))||old.sport||old.program;
+  if((c==="inventory"||c==="invphoto")&&old.program&&!sportMatch(old.program))throw denyWrite(old.program);
   if(!sportMatch(sport))throw denyWrite(sport);
 }
 const db={
@@ -426,7 +451,7 @@ const db={
       onSnapshot(ok,bad){
         (subs[c]=subs[c]||[]).push({ok,bad});
         refresh(c);
-        if(subs[c].length===1)setInterval(()=>{if(!document.hidden)refresh(c);},60000);
+        if(subs[c].length===1)setInterval(()=>{if(!document.hidden)refresh(c);},c==="invphoto"?600000:60000);
       }
     };
   }
@@ -477,11 +502,11 @@ const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M", SERVER="Google Sheet
 const SRC={games:"Games!A1:T400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200",bud:"Budget!A1:H60"};
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"]];
+const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"],["inventory","Inventory"]];
 const DAY=864e5;
 
-const S={bud:[],budNotes:[],trans:[],games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
-  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan"},
+const S={inv:[],photos:[],invPhotoSub:false,phMsg:{},budNotes:[],trans:[],games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
+  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan",iprog:"All",istat:"Active",iq:"",icat:"All"},
   open:{},saveMsg:"",dirty:false,mcp:null,mcpNull:false};
 
 /* ---------- helpers ---------- */
@@ -903,6 +928,105 @@ function viewBudget(){
 }
 
 
+
+/* ---------- inventory ---------- */
+const PROGRAMS=["Basketball","Girls Volleyball","Boys Volleyball","Baseball","Fundraising","Admin"];
+const ICATS=["Uniforms","Balls","Nets and standards","Bats, gloves and field gear","Practice and training","Medical and first aid","Video and tech","Bags and storage","Concessions and gate","Signs and banners","Office and admin","Other"];
+const ICOND=["New","Good","Fair","Poor","Needs repair"];
+const ISTAT=["Active","In storage","Checked out","Retired","Lost"];
+function invAge(a){const u=isoToU(a);if(u==null)return "";const m=Math.max(0,Math.floor((todayU()-u)/(DAY*30.44)));const y=Math.floor(m/12),r=m%12;return y?(y+" yr"+(r?" "+r+" mo":"")):(m+" mo");}
+function invFlags(x){const f=[];const yr=new Date().getFullYear();
+  if(x.replaceBy&&+x.replaceBy<=yr&&!/retired|lost/i.test(x.status||""))f.push(+x.replaceBy<yr?"Past replace year":"Replace this year");
+  if(/poor|repair/i.test(x.condition||""))f.push(x.condition);
+  const c=isoToU(x.checked);if(!/retired|lost/i.test(x.status||"")&&(c==null||todayU()-c>365*DAY))f.push(c==null?"Never checked":"Not checked in a year");
+  return f;}
+function canInv(p){const m=me||{};if(m.role==="admin")return true;if(m.role!=="director"||!p||!m.sport)return false;const a=String(p).toLowerCase(),b=String(m.sport).toLowerCase();return a===b||a.includes(b)||b.includes(a);}
+function invPhotos(id){return S.photos.filter(p=>p.item===id).sort((a,b)=>(a.added||0)-(b.added||0));}
+function invField(id,label,val,type,extra){return `<label>${esc(label)}<input type="${type||"text"}" data-i="${id}" value="${esc(val==null?"":val)}"${extra||""}></label>`;}
+function invSel(id,label,opts,val){return `<label>${esc(label)}<select data-i="${id}">${opts.map(o=>`<option${o===val?" selected":""}>${esc(o)}</option>`).join("")}</select></label>`;}
+function invFormBody(x,progs){x=x||{};return invField("item","Item",x.item,"text"," required placeholder=\"Game volleyballs (Molten V5M5000)\"")+
+  invSel("program","Program",progs,x.program||progs[0])+invSel("category","Category",ICATS,x.category||"Other")+
+  invField("qty","Quantity",x.qty==null?1:x.qty,"number"," min=\"0\" step=\"1\"")+invSel("condition","Condition",ICOND,x.condition||"Good")+
+  invField("acquired","Date acquired",x.acquired,"date")+invField("replaceBy","Replace by (year)",x.replaceBy,"number"," min=\"2000\" max=\"2100\" placeholder=\"2029\"")+
+  invField("checked","Last checked",x.checked,"date")+invSel("status","Status",ISTAT,x.status||"Active")+
+  invField("location","Where it lives",x.location,"text"," placeholder=\"Camp Dixie storage closet\"")+invField("custodian","Who has it",x.custodian,"text"," placeholder=\"Coach Mike\"")+
+  invField("cost","Cost each",x.cost,"text"," placeholder=\"$45\"")+`<label class="wide">Notes<input type="text" data-i="notes" value="${esc(x.notes||"")}" placeholder="Serial numbers, sizes, who donated it"></label>`;}
+function invRead(form){const o={};form.querySelectorAll("[data-i]").forEach(i=>{o[i.dataset.i]=i.value.trim();});o.qty=o.qty===""?"":Math.max(0,parseInt(o.qty,10)||0);return o;}
+function invCard(x){
+  const ok=canInv(x.program)&&S.dbOk,w=ok?"":" disabled";
+  const fl=invFlags(x),ph=invPhotos(x.id),big=S.open["ph"+x.id];
+  const gone=/retired|lost/i.test(x.status||"");
+  const editing=S.open["ed"+x.id];
+  const bigPh=big?ph.find(p=>p.id===big):null;
+  return `<div class="inv${fl.length&&!gone?" flag":""}${gone?" gone":""}">
+    <div class="tt">${esc(x.item)}${x.qty!==""&&x.qty!=null?` <span class="dim" style="font-weight:500">x${esc(x.qty)}</span>`:""}</div>
+    <div class="m"><span class="pill na">${esc(x.program||"No program")}</span><span>${esc(x.category||"")}</span>${pill(x.status||"Active",gone?"bad":/checked out/i.test(x.status||"")?"warn":"ok")}</div>
+    <div class="m"><span>Condition <b>${esc(x.condition||"?")}</b></span><span>Age <b>${esc(invAge(x.acquired)||"unknown")}</b>${x.acquired?` (since ${esc(fmtD(isoToU(x.acquired)))} ${esc(String(x.acquired).slice(0,4))})`:""}</span>${x.replaceBy?`<span>Replace by <b>${esc(x.replaceBy)}</b></span>`:""}</div>
+    <div class="m">${x.location?`<span>At <b>${esc(x.location)}</b></span>`:""}${x.custodian?`<span>With <b>${esc(x.custodian)}</b></span>`:""}<span>Checked <b>${x.checked?esc(fmtD(isoToU(x.checked))+" "+String(x.checked).slice(0,4)):"never"}</b></span>${x.cost?`<span>Cost <b>${esc(x.cost)}</b></span>`:""}</div>
+    ${fl.length&&!gone?`<div class="m">${fl.map(f=>pill(f,"warn")).join("")}</div>`:""}
+    ${x.notes?`<div class="m" style="white-space:pre-wrap">${esc(x.notes)}</div>`:""}
+    ${ph.length?`<div class="thumbs">${ph.map(p=>`<img src="${esc(p.data)}" alt="Photo of ${esc(x.item)}" data-act="phopen" data-id="${esc(x.id)}" data-ph="${esc(p.id)}" loading="lazy">`).join("")}</div>`:""}
+    ${bigPh?`<div class="bigph"><img src="${esc(bigPh.data)}" alt="Photo of ${esc(x.item)}"><div class="a"><span class="dim" style="font-size:12px">Added ${esc(disp2(bigPh.added))}${bigPh.by?" by "+esc(bigPh.by):""}</span><button class="btn sm ghost" data-act="phclose" data-id="${esc(x.id)}">Close</button>${ok?(S.open["phrm"+bigPh.id]?`<button class="btn sm" data-act="phrm" data-ph="${esc(bigPh.id)}" data-id="${esc(x.id)}" style="border-color:var(--bad);color:var(--bad)">Confirm delete photo</button>`:`<button class="btn sm ghost" data-act="phrmask" data-ph="${esc(bigPh.id)}">Delete photo</button>`):""}</div></div>`:""}
+    ${S.phMsg[x.id]?`<div class="dim" style="font-size:13px">${esc(S.phMsg[x.id])}</div>`:""}
+    ${editing&&ok?`<form class="inv-form invedit" data-id="${esc(x.id)}" autocomplete="off">${invFormBody(x,PROGRAMS.filter(canInv))}<div class="a wide"><button class="btn pri sm" type="submit">Save</button><button class="btn sm ghost" type="button" data-act="edclose" data-id="${esc(x.id)}">Cancel</button></div></form>`:""}
+    <div class="a">
+      <label class="btn sm photo-btn"${ok?"":' style="opacity:.5"'}>Add photo<input type="file" accept="image/*" data-photo="${esc(x.id)}"${w}></label>
+      <button class="btn sm" data-act="invcheck" data-id="${esc(x.id)}"${w}>Checked today</button>
+      ${editing?"":`<button class="btn sm" data-act="edopen" data-id="${esc(x.id)}"${w}>Edit</button>`}
+      ${S.open["irm"+x.id]?`<button class="btn sm" data-act="invrm" data-id="${esc(x.id)}" style="border-color:var(--bad);color:var(--bad)"${w}>Confirm remove</button>`:`<button class="btn sm ghost" data-act="invrmask" data-id="${esc(x.id)}"${w}>Remove</button>`}
+    </div></div>`;
+}
+function disp2(v){if(!v)return "";const d=new Date(v);return isNaN(d)?String(v):d.getDate()+" "+MON[d.getMonth()]+" "+d.getFullYear();}
+function viewInventory(){
+  if(db&&!S.invPhotoSub){S.invPhotoSub=true;db.collection("invphoto").onSnapshot(s=>{S.photos=s.docs.map(d=>Object.assign({id:d.id},d.data()));softRender();},()=>{});}
+  const f=S.f,q=f.iq.toLowerCase();
+  const progs=PROGRAMS.filter(canInv);
+  const list=S.inv.filter(x=>(f.iprog==="All"||x.program===f.iprog)&&(f.icat==="All"||x.category===f.icat)&&
+    (f.istat==="All"||(f.istat==="Active"?!/retired|lost/i.test(x.status||""):f.istat==="Needs attention"?invFlags(x).length&&!/retired|lost/i.test(x.status||""):x.status===f.istat))&&
+    (!q||[x.item,x.location,x.custodian,x.notes,x.category].join(" ").toLowerCase().includes(q)))
+    .sort((a,b)=>String(a.program).localeCompare(String(b.program))||String(a.category).localeCompare(String(b.category))||String(a.item).localeCompare(String(b.item)));
+  const act=S.inv.filter(x=>!/retired|lost/i.test(x.status||""));
+  const need=act.filter(x=>invFlags(x).length);
+  const units=act.reduce((s,x)=>s+(+x.qty||0),0);
+  const by={};act.forEach(x=>{by[x.program||"None"]=(by[x.program||"None"]||0)+1;});
+  return head("Inventory","Equipment by program, with photos, age and who has it. Lives in the Inventory tabs of the tracker Sheet.",
+    `<div class="filters">${sel("iprog","Program",["All",...PROGRAMS],f.iprog)}${sel("icat","Category",["All",...ICATS],f.icat)}${sel("istat","Show",["Active","Needs attention","All",...ISTAT],f.istat)}<label>Search<input type="search" id="sf-iq" data-f="iq" value="${esc(f.iq)}" placeholder="Item, place, person"></label></div>`)+
+  (S.dbOk?"":'<div class="banner info">Inventory needs the Sheet connection, which is not available right now.</div>')+
+  `<div class="strip"><div><b>${act.length}</b><em>Active items</em></div><div><b>${units}</b><em>Total pieces</em></div><div><b>${need.length}</b><em>Need attention</em></div><div><b>${S.photos.length}</b><em>Photos</em></div></div>
+  <div class="m dim" style="font-size:13px">${PROGRAMS.map(p=>`${esc(p)} ${by[p]||0}`).join(" · ")}</div>
+  ${progs.length&&S.dbOk?`<section class="panel"><h3>Add equipment <span>Attach a photo now or later from the item card</span></h3>
+    <form id="invform" class="inv-form" autocomplete="off">${invFormBody(null,progs)}
+      <label>Photo<input type="file" accept="image/*" id="inv-photo"></label>
+      <div class="a wide"><button class="btn pri" type="submit">Add to inventory</button><span class="dim" id="inv-msg" style="font-size:13px">${esc(S.invMsg||"")}</span></div></form></section>`:
+    `<div class="banner info">You can view the inventory. Editing is limited to ${esc((me&&me.sport)||"your program")}${progs.length?"":" and your account has no program to edit"}.</div>`}
+  ${S.loaded.inventory?"":'<div class="skel">Reading the Inventory tab...</div>'}
+  <div class="inv-list">${list.map(invCard).join("")||(S.loaded.inventory?'<div class="empty">No equipment matches. Add the first item above.</div>':"")}</div>`;
+}
+function shrinkImage(file){
+  return new Promise((res,rej)=>{
+    const rd=new FileReader();
+    rd.onerror=()=>rej(new Error("Could not read the photo"));
+    rd.onload=()=>{const img=new Image();img.onerror=()=>rej(new Error("That file is not a photo the browser can open"));
+      img.onload=()=>{let max=720,qual=.72,out="";
+        for(let i=0;i<8;i++){const sc=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);
+          const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);out=c.toDataURL("image/jpeg",qual);
+          if(out.length<44000)return res(out);if(qual>.5)qual-=.1;else max=Math.round(max*.8);}
+        out.length<48000?res(out):rej(new Error("Photo is too detailed to store. Try a closer shot."));};
+      img.src=rd.result;};
+    rd.readAsDataURL(file);
+  });
+}
+async function addPhoto(itemId,file,program){
+  if(!db||!file)return;
+  S.phMsg[itemId]="Shrinking and saving the photo...";softRender();
+  try{const data=await shrinkImage(file);
+    await db.doc("invphoto/p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5)).set({item:itemId,program,added:Date.now(),by:me.name||me.email,data});
+    S.phMsg[itemId]="Photo saved.";if(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.photo!==undefined)document.activeElement.blur();}
+  catch(e){S.phMsg[itemId]="Photo not saved: "+(e.message||e.code||"error");}
+  softRender();setTimeout(()=>{delete S.phMsg[itemId];softRender();},4000);
+}
+function putInv(id,d){return db.doc("inventory/"+id).set(Object.assign({},d,{updated:Date.now()})).catch(e=>{S.invMsg="Not saved ("+(e.message||e.code||"error")+")";softRender();throw e;});}
+
 /* ---------- Ask Claude ---------- */
 const ASK_TYPES=["Add a game","Change a game (date, time, place)","Cancel a game","Draft an email to a team","Baseball volunteers","Update BAND / MaxPreps / GameChanger","Something else"];
 const VOL_HOME=["Scorebook / GameChanger","Pitch count","Field prep (chalk, bases)","Concessions","Gate / admission","PA / music","Umpire host","Field cleanup"];
@@ -1036,7 +1160,7 @@ function curView(){const h=(location.hash||"").replace("#","");return VIEWS.some
 function render(){
   const v=curView();
   $("nav").innerHTML=VIEWS.map(x=>`<a href="#${x[0]}" class="${x[0]===v?"on":""}"${x[0]===v?' aria-current="page"':""}>${x[1]}</a>`).join("");
-  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,transition:viewTransition,ask:viewAsk,budget:viewBudget}[v];
+  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,transition:viewTransition,ask:viewAsk,budget:viewBudget,inventory:viewInventory}[v];
   let html="";try{html=fn();}catch(e){html=`<div class="banner bad">This section hit an error: ${esc(e.message)}</div>`;}
   $("main").innerHTML=html;
   renderBanners();
@@ -1046,7 +1170,7 @@ function render(){
 }
 function softRender(){
   const a=document.activeElement;
-  if(a&&(a.tagName==="TEXTAREA"||a.tagName==="INPUT"&&a.id&&a.id.startsWith("sf-")||a.id==="t-title"||a.id==="t-notes"||(a.closest&&a.closest("#askform,.volform,#tqform"))||(a.closest&&a.closest(".fixcard,#fxnew")))){S.dirty=true;return;}
+  if(a&&(a.tagName==="TEXTAREA"||a.tagName==="INPUT"&&a.id&&a.id.startsWith("sf-")||a.id==="t-title"||a.id==="t-notes"||(a.closest&&a.closest("#askform,.volform,#tqform,#invform,.invedit"))||(a.closest&&a.closest(".fixcard,#fxnew")))){S.dirty=true;return;}
   render();
 }
 function renderBanners(){
@@ -1236,6 +1360,15 @@ document.addEventListener("click",ev=>{
   else if(a==="fxdel"&&db){db.doc("fixes/"+el.dataset.key).delete().catch(()=>{});}
   else if(a==="copybrief"){copyBrief(el);}
   else if(a==="allow"){allowAll();}
+  else if(a==="phopen"){S.open["ph"+el.dataset.id]=el.dataset.ph;render();}
+  else if(a==="phclose"){delete S.open["ph"+el.dataset.id];render();}
+  else if(a==="phrmask"){S.open["phrm"+el.dataset.ph]=true;render();}
+  else if(a==="phrm"&&db){db.doc("invphoto/"+el.dataset.ph).delete().catch(e=>{S.phMsg[el.dataset.id]="Not deleted ("+(e.message||e.code)+")";softRender();});delete S.open["ph"+el.dataset.id];delete S.open["phrm"+el.dataset.ph];render();}
+  else if(a==="edopen"){S.open["ed"+el.dataset.id]=true;render();}
+  else if(a==="edclose"){delete S.open["ed"+el.dataset.id];render();}
+  else if(a==="invcheck"&&db){const x=S.inv.find(i=>i.id===el.dataset.id);if(x){const n=Object.assign({},x,{checked:iso(todayU())});delete n.id;putInv(x.id,n).catch(()=>{});}}
+  else if(a==="invrmask"){S.open["irm"+el.dataset.id]=true;render();}
+  else if(a==="invrm"&&db){const id=el.dataset.id;db.doc("inventory/"+id).delete().then(()=>Promise.all(invPhotos(id).map(p=>db.doc("invphoto/"+p.id).delete().catch(()=>{})))).catch(e=>{S.invMsg="Not removed ("+(e.message||e.code)+")";softRender();});delete S.open["irm"+id];}
 });
 document.addEventListener("input",ev=>{
   const el=ev.target;
@@ -1244,6 +1377,7 @@ document.addEventListener("input",ev=>{
 });
 document.addEventListener("change",ev=>{
   const el=ev.target;
+  if(el.dataset&&el.dataset.photo){const x=S.inv.find(i=>i.id===el.dataset.photo);if(x&&el.files&&el.files[0])addPhoto(x.id,el.files[0],x.program);el.value="";return;}
   if(el.dataset.sf!==undefined){clearTimeout(stT);saveStrat();return;}
   if(el.dataset.f){S.f[el.dataset.f]=el.type==="checkbox"?el.checked:el.value;render();}
 });
@@ -1253,6 +1387,19 @@ document.addEventListener("submit",ev=>{
     const id="c"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
     db.doc("fixes/"+id).set({custom:true,sev:"MED",sport:$("fn-sport").value,date:$("fn-date").value,gid:$("fn-gid").value.trim(),wrong,decision:"",created:Date.now(),updated:Date.now()}).catch(()=>{});
     ev.target.reset();return;}
+  if(ev.target.id==="invform"){ev.preventDefault();if(!db)return;
+    const d=invRead(ev.target);if(!d.item)return;
+    const id="i"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+    const file=$("inv-photo")&&$("inv-photo").files[0];
+    d.created=Date.now();S.invMsg="Saving...";softRender();
+    putInv(id,d).then(()=>{S.invMsg="Added "+d.item+".";ev.target.reset();if(document.activeElement)document.activeElement.blur();render();if(file)addPhoto(id,file,d.program);}).catch(()=>{});
+    return;}
+  if(ev.target.classList&&ev.target.classList.contains("invedit")){ev.preventDefault();if(!db)return;
+    const id=ev.target.dataset.id,x=S.inv.find(i=>i.id===id);if(!x)return;
+    const d=Object.assign({},x,invRead(ev.target));delete d.id;if(!d.item)return;
+    putInv(id,d).then(()=>{delete S.open["ed"+id];if(document.activeElement)document.activeElement.blur();render();}).catch(()=>{});
+    if(d.program!==x.program)invPhotos(id).forEach(p=>{const n=Object.assign({},p,{program:d.program});delete n.id;db.doc("invphoto/"+p.id).set(n).catch(()=>{});});
+    return;}
   if(ev.target.id==="tqform"){ev.preventDefault();if(!db)return;
     const txt=$("tq-text").value.trim();if(!txt)return;
     putTask({id:newId(),title:"Claude: Transition question - "+txt.slice(0,80),sport:"",due:"",status:"todo",priority:"normal",notes:"Request: "+txt+" | From: "+(me.name||me.email),created:Date.now()});
@@ -1316,6 +1463,7 @@ async function boot(){
     if(dbx){
       db=dbx;S.dbOk=true;
       db.collection("tasks").onSnapshot(s=>{S.tasks=s.docs.map(d=>Object.assign({id:d.id},d.data()));softRender();},()=>{S.dbOk=false;softRender();});
+      db.collection("inventory").onSnapshot(s=>{S.inv=s.docs.map(d=>Object.assign({id:d.id},d.data()));S.loaded.inventory=true;softRender();},()=>{S.loaded.inventory=true;softRender();});
       db.collection("scrubreq").onSnapshot(s=>{const o={};s.docs.forEach(d=>{o[d.id]=d.data();});S.scrubreq=o;renderScrub();},()=>{});
       db.collection("fixes").onSnapshot(s=>{const o={};s.docs.forEach(d=>{o[d.id]=d.data();});S.fixes=o;softRender();},()=>{});
       db.collection("strategy").onSnapshot(s=>{const o={};s.docs.forEach(d=>{o[d.id]=d.data();});S.strat=o;if(!(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.sf!==undefined))softRender();},()=>{});
