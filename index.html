@@ -14,6 +14,16 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
 body{margin:0;font:14px system-ui,sans-serif}
 [hidden]{display:none!important}
 img{max-width:100%}
+.su-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:12px 0}
+.su-actions{display:flex;flex-wrap:wrap;gap:8px}
+.su-chk{display:flex;gap:6px;align-items:center;flex-direction:row}
+.su-bar a.btn{text-decoration:none;display:inline-block}
+.su-bar button:disabled{opacity:.5;cursor:default}
+.su-tbl td{vertical-align:top}.su-tbl input[type=checkbox]{width:18px;height:18px}
+.su-tbl tr.su-on td{background:rgba(127,127,127,.14)}.su-mail{overflow-wrap:anywhere;font-size:13px}
+.top-in{flex-wrap:wrap}
+@media (min-width:521px){.top-in nav{order:3;flex:1 1 100%}.top-in .sync{margin-left:auto}}
+@media (max-width:620px){.su-tbl thead tr,.su-tbl tbody tr{display:grid;grid-template-columns:28px 1fr;min-width:0}.su-tbl{min-width:0;width:100%}.su-tbl th:nth-child(n+3){display:none}.su-tbl td:nth-child(n+3){grid-column:2;border-top:0;padding-top:0}.su-tbl td{min-width:0;text-align:left}.su-tbl tbody td:nth-child(-n+5){border-bottom:0}}
 </style>
 <title>Outliers AD Desk</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -469,6 +479,13 @@ const user={
 /* ---------- entry point used by the app ---------- */
 window.claude={use:async n=>{await ready;return n==="mcp"?mcp:n==="db"?db:n==="user"?user:null;}};
 window.__adMe=()=>me;
+window.__adRead=async(id,range)=>{
+  await ready;
+  const t=await tokenOk();
+  const r=await fetch("https://sheets.googleapis.com/v4/spreadsheets/"+enc(id)+"/values/"+enc(range)+"?valueRenderOption=FORMATTED_VALUE",{headers:{Authorization:"Bearer "+t}});
+  if(!r.ok)throw err(r.status===403?"not_in_manifest":r.status===404?"not_found":r.status===429?"rate_limited":"tool_error","HTTP "+r.status);
+  return (await r.json()).values||[];
+};
 
 function chip(){
   const s=document.querySelector(".sync");if(!s||$("who"))return;
@@ -502,11 +519,11 @@ const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M", SERVER="Google Sheet
 const SRC={games:"Games!A1:T400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200",bud:"Budget!A1:H60"};
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"],["inventory","Inventory"]];
+const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["signups","Sign-ups"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"],["inventory","Inventory"]];
 const DAY=864e5;
 
-const S={inv:[],photos:[],invPhotoSub:false,phMsg:{},budNotes:[],trans:[],games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
-  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan",iprog:"All",istat:"Active",iq:"",icat:"All"},
+const S={inv:[],photos:[],invPhotoSub:false,phMsg:{},budNotes:[],trans:[],su:{rows:[],log:{},errs:[],loading:false,at:0,msg:""},suSel:{},games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
+  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan",iprog:"All",istat:"Active",iq:"",icat:"All",susport:"All",sutype:"All",suq:"",suplayers:false},
   open:{},saveMsg:"",dirty:false,mcp:null,mcpNull:false};
 
 /* ---------- helpers ---------- */
@@ -1155,12 +1172,105 @@ function viewTransition(){
   return hd+banner+tabs+body;
 }
 
+/* ---------- sign-ups ---------- */
+const SU_MAIL=/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+function suMails(v){return (String(v||"").match(SU_MAIL)||[]).map(e=>e.toLowerCase());}
+function suWhen(s){const m=String(s||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);return m?Date.UTC(+m[3],+m[1]-1,+m[2],+(m[4]||0),+(m[5]||0)):0;}
+function suKey(sheet,stamp){return String(sheet).slice(0,10)+"|"+String(stamp).trim();}
+/* Columns are found by header text, so a form can gain or move questions without breaking this. */
+function suParse(src,values){
+  const h=(values[0]||[]).map(x=>String(x||"").replace(/\s+/g," ").trim());
+  const cols=re=>h.map((x,i)=>re.test(x)?i:-1).filter(i=>i>=0);
+  const parentName=cols(/^(parent name|(1st|2nd) parent\/guardian full name)/i);
+  const parentMail=cols(/^(email address|parent email|(1st|2nd) parent\/guardian email)/i);
+  const playerMail=cols(/^player email/i);
+  const players=cols(/^(player name\(s\)|player ?\d full name)/i);
+  const level=cols(/^what teams? (are|do)/i);
+  const answer=cols(/interested in playing/i);
+  const out=[];
+  values.slice(1).forEach(r=>{
+    const stamp=String(r[0]||"").trim();if(!stamp)return;
+    const pick=ix=>uniq(ix.map(i=>String(r[i]||"").trim()).filter(Boolean));
+    const mails=ix=>uniq([].concat(...ix.map(i=>suMails(r[i]))));
+    const parents=mails(parentMail);
+    out.push({key:suKey(src.id,stamp),sport:src.sport,type:src.type,season:src.season,sheet:src.id,when:suWhen(stamp),
+      players:pick(players),parents:pick(parentName),emails:parents,playerEmails:mails(playerMail).filter(e=>!parents.includes(e)),
+      level:pick(level).map(x=>x.replace(/\s*\((?:\d|as of)[^)]*\)/g,"").replace(/\s*\([^)]*tryouts\)/i,"")),answer:pick(answer)[0]||""});
+  });
+  return out;
+}
+async function suLoad(){
+  const su=S.su;if(su.loading||!window.__adRead)return;
+  su.loading=true;
+  try{
+    const src=(await window.__adRead(SHEET,"'Signup Sources'!A2:F40")).filter(r=>r[3]&&!/^n/i.test(r[5]||""))
+      .map(r=>({sport:r[0]||"",type:r[1]||"",season:r[2]||"",id:String(r[3]).trim(),tab:r[4]||"Form Responses 1"}));
+    const log={};
+    try{(await window.__adRead(SHEET,"'Signup Log'!A2:G2000")).forEach(r=>{if(r[0])log[r[0]]={status:r[4]||"",date:r[5]||""};});}catch(e){}
+    const errs=[],rows=[];
+    await Promise.all(src.map(async s=>{
+      try{const v=await window.__adRead(s.id,"'"+s.tab.replace(/'/g,"''")+"'");rows.push(...suParse(s,v));}
+      catch(e){errs.push(s.sport+" "+s.type.toLowerCase()+(e.code==="not_in_manifest"||e.code==="not_found"?" (your account does not have access to that response sheet)":" (could not read it, try Reload)"));}
+    }));
+    rows.sort((a,b)=>b.when-a.when);
+    su.rows=rows;su.log=log;su.errs=errs.sort();su.msg="";su.at=Date.now();
+  }catch(e){su.msg="Could not read the sign-up list ("+(e.code||"error")+").";su.at=Date.now();}
+  su.loading=false;softRender();
+}
+function suShown(){
+  const f=S.f,q=f.suq.toLowerCase();
+  return S.su.rows.filter(x=>(f.susport==="All"||x.sport===f.susport)&&(f.sutype==="All"||x.type===f.sutype)&&
+    (!q||[...x.players,...x.parents,...x.emails].join(" ").toLowerCase().includes(q)));
+}
+function suAddresses(){
+  const sel=S.su.rows.filter(x=>S.suSel[x.key]);
+  return uniq([].concat(...sel.map(x=>S.f.suplayers?x.emails.concat(x.playerEmails):x.emails)));
+}
+function suGmail(list,sel){
+  const sports=uniq(sel.map(x=>x.sport));
+  const q=[["view","cm"],["fs","1"],["authuser",me.email||""],["bcc",list.join(",")],["su","Outliers "+(sports.length===1?sports[0]:"sports")+" information"]];
+  return "https://mail.google.com/mail/?"+q.filter(x=>x[1]).map(x=>x[0]+"="+encodeURIComponent(x[1])).join("&");
+}
+function viewSignups(){
+  const su=S.su,f=S.f;
+  if(!su.loading&&Date.now()-su.at>300000)setTimeout(suLoad,0);
+  const sports=["All",...uniq(su.rows.map(x=>x.sport)).sort()];
+  const list=suShown(),picked=su.rows.filter(x=>S.suSel[x.key]),addr=suAddresses();
+  const all=list.length&&list.every(x=>S.suSel[x.key]);
+  const status=x=>{const l=su.log[x.key];if(!l)return pill("Not yet drafted","warn");
+    if(/^draft/i.test(l.status))return pill("Draft in Gmail"+(l.date?" "+l.date:""),"info");
+    if(/^welcom/i.test(l.status))return pill("Welcomed","ok");return pill(l.status||"Noted","na");};
+  const hd=head("Sign-ups","Interest and tryout sign-ups from the Google Forms. Tick the families you want, then click Email selected.",
+    `<div class="filters">${sel("susport","Sport",sports,f.susport)}${sel("sutype","Type",["All","Interest","Tryout"],f.sutype)}<label>Search<input type="search" id="sf-suq" data-f="suq" value="${esc(f.suq)}" placeholder="Player, parent, email"></label></div>`);
+  if(!su.at)return hd+'<div class="skel">Reading the sign-up sheets...</div>';
+  const tooLong=addr.length&&suGmail(addr,picked).length>7500;
+  const bar=`<div class="su-bar"><b>${picked.length} selected</b><span class="dim">${addr.length} address${addr.length===1?"":"es"}, sent as BCC</span>
+    <label class="su-chk"><input type="checkbox" data-f="suplayers"${f.suplayers?" checked":""}> Include player emails</label>
+    <span class="su-actions">${addr.length&&!tooLong?`<a class="btn pri" target="_blank" rel="noopener" href="${esc(suGmail(addr,picked))}">Email selected</a>`:'<button class="btn pri" type="button" disabled>Email selected</button>'}
+    <button class="btn" type="button" data-act="sucopy"${addr.length?"":" disabled"}>Copy addresses</button>
+    ${picked.length?'<button class="btn ghost" type="button" data-act="suclear">Clear</button>':""}
+    <button class="btn ghost" type="button" data-act="sureload">${su.loading?"Reading...":"Reload"}</button></span>
+    <span class="dim" id="su-msg">${tooLong?"Too many for one link. Use Copy addresses and paste them into BCC.":""}</span></div>`;
+  const rows=list.map(x=>`<tr class="${S.suSel[x.key]?"su-on":""}">
+    <td><input type="checkbox" data-su="${esc(x.key)}" aria-label="Select ${esc(x.players.join(", ")||x.emails[0]||"sign-up")}"${S.suSel[x.key]?" checked":""}></td>
+    <td><b>${esc(x.players.join(", ")||"Name not in the usual column")}</b><div class="dim">${esc(x.level.join(", "))}</div></td>
+    <td>${esc(x.parents.join(", "))}<div class="dim su-mail">${esc(x.emails.join(", "))}</div></td>
+    <td>${esc(x.sport)}<div class="dim">${esc(x.type)} · ${esc(x.season)}</div>${x.answer&&!/^yes$/i.test(x.answer)?`<div class="dim">Answered: ${esc(x.answer)}</div>`:""}</td>
+    <td class="num">${x.when?esc(fmtD(x.when))+" "+String(new Date(x.when).getUTCFullYear()).slice(2):""}</td>
+    <td>${status(x)}</td></tr>`).join("");
+  return hd+(su.msg?`<div class="banner bad">${esc(su.msg)}</div>`:"")+
+    (su.errs.length?`<div class="banner info">Not shown: ${esc(su.errs.join("; "))}.</div>`:"")+
+    `<div class="strip"><div><b>${list.length}</b><em>Sign-ups shown</em></div><div><b>${list.filter(x=>x.type==="Interest").length}</b><em>Interest</em></div><div><b>${list.filter(x=>x.type==="Tryout").length}</b><em>Tryout</em></div><div><b>${list.filter(x=>!su.log[x.key]).length}</b><em>Not yet drafted</em></div></div>`+bar+
+    (list.length?`<div class="tbl-box"><table class="su-tbl"><thead><tr><th><input type="checkbox" data-suall aria-label="Select everyone shown"${all?" checked":""}></th><th>Player</th><th>Parent</th><th>Sport</th><th>Signed up</th><th>Welcome email</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty">No sign-ups match.</div>')+
+    `<div class="m dim" style="font-size:13px">A new sign-up gets a welcome email saved in Gmail Drafts at the next check. Nothing is sent until you send it. To change the wording, edit the <a href="https://docs.google.com/spreadsheets/d/${SHEET}/edit" target="_blank" rel="noopener">Signup Templates tab</a>.</div>`;
+}
+
 /* ---------- render ---------- */
 function curView(){const h=(location.hash||"").replace("#","");return VIEWS.some(v=>v[0]===h)?h:"briefing";}
 function render(){
   const v=curView();
   $("nav").innerHTML=VIEWS.map(x=>`<a href="#${x[0]}" class="${x[0]===v?"on":""}"${x[0]===v?' aria-current="page"':""}>${x[1]}</a>`).join("");
-  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,transition:viewTransition,ask:viewAsk,budget:viewBudget,inventory:viewInventory}[v];
+  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,signups:viewSignups,transition:viewTransition,ask:viewAsk,budget:viewBudget,inventory:viewInventory}[v];
   let html="";try{html=fn();}catch(e){html=`<div class="banner bad">This section hit an error: ${esc(e.message)}</div>`;}
   $("main").innerHTML=html;
   renderBanners();
@@ -1339,6 +1449,10 @@ document.addEventListener("click",ev=>{
   const a=el.dataset.act;
   if(a==="toggle"){S.open[el.dataset.id]=!S.open[el.dataset.id];render();}
   else if(a==="tkind"){S.f.tkind=el.dataset.k;render();}
+  else if(a==="suclear"){S.suSel={};render();}
+  else if(a==="sureload"){S.su.at=0;render();}
+  else if(a==="sucopy"){const t=suAddresses().join(", ");const say=m=>{const n=$("su-msg");if(n)n.textContent=m;};
+    (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>say("Copied. Paste into BCC.")).catch(()=>say(t));}
   else if(a==="tdone"&&S.mcp){const row=+el.dataset.row,x=S.trans.find(t=>t.row===row);if(x){const to=el.dataset.to,old=x.status;x.status=to;render();
     S.mcp.callTool(SERVER,"update_values",{spreadsheetId:SHEET,range:"Transition!I"+row+":L"+row,values:[[to,x.source||"",tStamp(),me.name||me.email]]}).catch(e=>{x.status=old;S.saveMsg="Not saved ("+(e.code||"error")+")";render();});}}
   else if(a==="refresh"){S.mcp?S.mcp.invalidate().catch(()=>{}).then(()=>{}):location.reload();}
@@ -1377,6 +1491,8 @@ document.addEventListener("input",ev=>{
 });
 document.addEventListener("change",ev=>{
   const el=ev.target;
+  if(el.dataset&&el.dataset.su!==undefined){if(el.checked)S.suSel[el.dataset.su]=true;else delete S.suSel[el.dataset.su];render();return;}
+  if(el.dataset&&el.dataset.suall!==undefined){suShown().forEach(x=>{if(el.checked)S.suSel[x.key]=true;else delete S.suSel[x.key];});render();return;}
   if(el.dataset&&el.dataset.photo){const x=S.inv.find(i=>i.id===el.dataset.photo);if(x&&el.files&&el.files[0])addPhoto(x.id,el.files[0],x.program);el.value="";return;}
   if(el.dataset.sf!==undefined){clearTimeout(stT);saveStrat();return;}
   if(el.dataset.f){S.f[el.dataset.f]=el.type==="checkbox"?el.checked:el.value;render();}
