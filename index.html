@@ -1189,7 +1189,7 @@ function suParse(src,values){
   const answer=cols(/interested in playing/i);
   const out=[];
   values.slice(1).forEach(r=>{
-    const stamp=String(r[0]||"").trim();if(!stamp)return;
+    const stamp=String(r[0]||"").trim();if(!stamp||!suWhen(stamp))return;
     const pick=ix=>uniq(ix.map(i=>String(r[i]||"").trim()).filter(Boolean));
     const mails=ix=>uniq([].concat(...ix.map(i=>suMails(r[i]))));
     const parents=mails(parentMail);
@@ -1237,11 +1237,12 @@ function viewSignups(){
   const sports=["All",...uniq(su.rows.map(x=>x.sport)).sort()];
   const list=suShown(),picked=su.rows.filter(x=>S.suSel[x.key]),addr=suAddresses();
   const all=list.length&&list.every(x=>S.suSel[x.key]);
-  const status=x=>{const l=su.log[x.key];if(!l)return pill("Not yet drafted","warn");
+  const suNew=x=>/^(interest|tryout)$/i.test(x.type);
+  const status=x=>{const l=su.log[x.key];if(!l)return suNew(x)?pill("Not yet drafted","warn"):pill("Past season, no welcome","na");
     if(/^draft/i.test(l.status))return pill("Draft in Gmail"+(l.date?" "+l.date:""),"info");
     if(/^welcom/i.test(l.status))return pill("Welcomed","ok");return pill(l.status||"Noted","na");};
-  const hd=head("Sign-ups","Interest and tryout sign-ups from the Google Forms. Tick the families you want, then click Email selected.",
-    `<div class="filters">${sel("susport","Sport",sports,f.susport)}${sel("sutype","Type",["All","Interest","Tryout"],f.sutype)}<label>Search<input type="search" id="sf-suq" data-f="suq" value="${esc(f.suq)}" placeholder="Player, parent, email"></label></div>`);
+  const hd=head("Sign-ups","Interest and tryout sign-ups from the Google Forms, plus last season's families. Tick the families you want, then click Email selected.",
+    `<div class="filters">${sel("susport","Sport",sports,f.susport)}${sel("sutype","Type",["All",...uniq(["Interest","Tryout",...su.rows.map(x=>x.type)].filter(Boolean))],f.sutype)}<label>Search<input type="search" id="sf-suq" data-f="suq" value="${esc(f.suq)}" placeholder="Player, parent, email"></label></div>`);
   if(!su.at)return hd+'<div class="skel">Reading the sign-up sheets...</div>';
   const tooLong=addr.length&&suGmail(addr,picked).length>7500;
   const bar=`<div class="su-bar"><b>${picked.length} selected</b><span class="dim">${addr.length} address${addr.length===1?"":"es"}, sent as BCC</span>
@@ -1260,7 +1261,7 @@ function viewSignups(){
     <td>${status(x)}</td></tr>`).join("");
   return hd+(su.msg?`<div class="banner bad">${esc(su.msg)}</div>`:"")+
     (su.errs.length?`<div class="banner info">Not shown: ${esc(su.errs.join("; "))}.</div>`:"")+
-    `<div class="strip"><div><b>${list.length}</b><em>Sign-ups shown</em></div><div><b>${list.filter(x=>x.type==="Interest").length}</b><em>Interest</em></div><div><b>${list.filter(x=>x.type==="Tryout").length}</b><em>Tryout</em></div><div><b>${list.filter(x=>!su.log[x.key]).length}</b><em>Not yet drafted</em></div></div>`+bar+
+    `<div class="strip"><div><b>${list.length}</b><em>Sign-ups shown</em></div><div><b>${list.filter(x=>x.type==="Interest").length}</b><em>Interest</em></div><div><b>${list.filter(x=>x.type==="Tryout").length}</b><em>Tryout</em></div><div><b>${list.filter(x=>!suNew(x)).length}</b><em>Last season</em></div><div><b>${list.filter(x=>!su.log[x.key]&&suNew(x)).length}</b><em>Not yet drafted</em></div></div>`+bar+
     (list.length?`<div class="tbl-box"><table class="su-tbl"><thead><tr><th><input type="checkbox" data-suall aria-label="Select everyone shown"${all?" checked":""}></th><th>Player</th><th>Parent</th><th>Sport</th><th>Signed up</th><th>Welcome email</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty">No sign-ups match.</div>')+
     `<div class="m dim" style="font-size:13px">A new sign-up gets a welcome email saved in Gmail Drafts at the next check. Nothing is sent until you send it. To change the wording, edit the <a href="https://docs.google.com/spreadsheets/d/${SHEET}/edit" target="_blank" rel="noopener">Signup Templates tab</a>.</div>`;
 }
