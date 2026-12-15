@@ -1059,7 +1059,7 @@ async function addPhoto(itemId,file,program){
 function putInv(id,d){return db.doc("inventory/"+id).set(Object.assign({},d,{updated:Date.now()})).catch(e=>{S.invMsg="Not saved ("+(e.message||e.code||"error")+")";softRender();throw e;});}
 
 /* ---------- recurring ---------- */
-const RFREQ=["Weekly","Every 2 weeks","Monthly","Quarterly","Every 6 months","Yearly"];
+const RFREQ=["One-time","Weekly","Every 2 weeks","Monthly","Quarterly","Every 6 months","Yearly"];
 const RSTAT=["Active","Paused","Retired"];
 const RREM=[["3m","3 months"],["2m","2 months"],["1m","1 month"],["3w","3 weeks"],["2w","2 weeks"],["1w","1 week"],["3d","3 days"],["1d","1 day"],["0d","Day of"]];
 const RUNIT={d:"day",w:"week",m:"month"};
@@ -1107,6 +1107,7 @@ function recRead(form){const o={};form.querySelectorAll("[data-r]").forEach(i=>{
   const u=isoToU(o.next);if(u!=null)o.day=new Date(u).getUTCDate();return o;}
 function putRec(id,d){return db.doc("recurring/"+id).set(Object.assign({},d,{updated:Date.now()})).catch(e=>{S.recMsg="Not saved ("+(e.message||e.code||"error")+")";softRender();throw e;});}
 function recDone(x){const t=todayU(),due=isoToU(x.next);if(due==null)return;
+  if(x.freq==="One-time")return db.doc("recurring/"+x.id).delete().catch(e=>{S.recMsg="Not removed ("+(e.message||e.code||"error")+")";softRender();throw e;});
   let n=recStep(x,due);while(n<=t)n=recStep(x,n);
   const by=me.name||me.email;
   const d=Object.assign({},x,{prevNext:x.next,next:iso(n),lastDone:iso(t),doneFor:x.next,doneBy:by,
@@ -1119,7 +1120,7 @@ function recCard(x){
   const remLine=rs.length?rs.map(r=>`<span class="pill ${r.u<t?"na":r.u===t?"warn":"info"}" title="${esc(r.label)}">${esc(fmtD(r.u))}</span>`).join(""):'<span class="dim">No reminders set</span>';
   return `<div class="inv rec ${st.k==="over"||st.k==="today"?"over":st.k==="ping"||st.k==="window"?"flag":""}${st.k==="off"?" gone":""}">
     <div class="tt">${esc(x.title)}</div>
-    <div class="m"><span class="pill na">${esc(x.program||"Admin")}</span><span>${esc(x.freq||"Yearly")}</span>${pill(st.label,st.cls)}</div>
+    <div class="m"><span class="pill na">${esc(x.program||"Admin")}</span>${x.freq==="One-time"?pill("One-time","info"):`<span>${esc(x.freq||"Yearly")}</span>`}${pill(st.label,st.cls)}</div>
     <div class="m"><span>Next due <b>${due!=null?esc(fmtD(due,true)+" "+String(x.next).slice(0,4)):"not set"}</b></span>${x.owner?`<span>Who <b>${esc(x.owner)}</b></span>`:""}${x.cost?`<span>Cost <b>${esc(x.cost)}</b></span>`:""}</div>
     ${x.account||x.url?`<div class="m">${x.account?`<span>Account <b>${esc(x.account)}</b></span>`:""}${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">Open the account</a>`:""}</div>`:""}
     <div class="m"><span>Reminders</span>${remLine}</div>
@@ -1129,7 +1130,7 @@ function recCard(x){
     ${S.open["rlog"+x.id]&&(x.log||[]).length?`<div class="m" style="white-space:pre-wrap">${esc((x.log||[]).join("\n"))}</div>`:""}
     ${editing&&ok?`<form class="inv-form recedit" data-id="${esc(x.id)}" autocomplete="off">${recFormBody(x,PROGRAMS.filter(canRec))}<div class="a wide"><button class="btn pri sm" type="submit">Save</button><button class="btn sm ghost" type="button" data-act="redclose" data-id="${esc(x.id)}">Cancel</button></div></form>`:""}
     <div class="a">
-      ${st.k==="off"||due==null?"":S.open["rdone"+x.id]?`<button class="btn sm pri" data-act="recdone" data-id="${esc(x.id)}"${w}>Confirm done for ${esc(fmtD(due))}</button><button class="btn sm ghost" data-act="recdonex" data-id="${esc(x.id)}">Cancel</button>`:`<button class="btn sm pri" data-act="recdoneask" data-id="${esc(x.id)}"${w}>Completed</button>`}
+      ${st.k==="off"||due==null?"":S.open["rdone"+x.id]?`<button class="btn sm pri" data-act="recdone" data-id="${esc(x.id)}"${w}>${x.freq==="One-time"?"Confirm done (removes it)":"Confirm done for "+esc(fmtD(due))}</button><button class="btn sm ghost" data-act="recdonex" data-id="${esc(x.id)}">Cancel</button>`:`<button class="btn sm pri" data-act="recdoneask" data-id="${esc(x.id)}"${w}>Completed</button>`}
       ${x.prevNext&&x.lastDone===iso(t)?`<button class="btn sm ghost" data-act="recundo" data-id="${esc(x.id)}"${w}>Undo</button>`:""}
       ${editing?"":`<button class="btn sm" data-act="redopen" data-id="${esc(x.id)}"${w}>Edit</button>`}
       ${(x.log||[]).length?`<button class="btn sm ghost" data-act="toggle" data-id="rlog${esc(x.id)}">History</button>`:""}
@@ -1144,13 +1145,13 @@ function viewRecurring(){
     .sort((a,b)=>(isoToU(a.next)||9e15)-(isoToU(b.next)||9e15));
   const act=S.rec.filter(x=>!/paused|retired/i.test(x.status||"")),live=recLive(),over=act.filter(x=>recState(x).k==="over");
   const d30=act.filter(x=>{const u=isoToU(x.next);return u!=null&&u-todayU()<=30*DAY&&u>=todayU();});
-  return head("Recurring","Weekly, monthly and yearly duties with a link to each account. Reminders show here and on the Briefing until you mark the item done. Lives in the Recurring tab of the tracker Sheet.",
+  return head("Recurring","Board-approved one-time and recurring tasks, each with a link to the account. Reminders show here and on the Briefing. Completed recurring tasks roll to their next due date; completed one-time tasks are removed. Lives in the Recurring tab of the tracker Sheet.",
     `<div class="filters">${sel("rprog","Program",["All",...PROGRAMS],f.rprog)}${sel("rfreq","How often",["All",...RFREQ],f.rfreq)}${sel("rshow","Show",["Active","Reminding now","All",...RSTAT],f.rshow)}<label>Search<input type="search" id="sf-rq" data-f="rq" value="${esc(f.rq)}" placeholder="Duty, account, person"></label></div>`)+
   (S.dbOk?"":'<div class="banner info">Recurring needs the Sheet connection, which is not available right now.</div>')+
-  `<div class="strip"><div><b>${act.length}</b><em>Active duties</em></div><div><b>${live.length}</b><em>Reminding now</em></div><div><b>${over.length}</b><em>Overdue</em></div><div><b>${d30.length}</b><em>Due in 30 days</em></div></div>
-  ${progs.length&&S.dbOk?`<details class="panel"${S.open.recadd?" open":""}><summary data-act="toggle" data-id="recadd"><b>Add a recurring duty</b> <span class="dim">bill, renewal, filing, check-in</span></summary>
+  `<div class="strip"><div><b>${act.length}</b><em>Active tasks</em></div><div><b>${live.length}</b><em>Reminding now</em></div><div><b>${over.length}</b><em>Overdue</em></div><div><b>${d30.length}</b><em>Due in 30 days</em></div></div>
+  ${progs.length&&S.dbOk?`<details class="panel"${S.open.recadd?" open":""}><summary data-act="toggle" data-id="recadd"><b>Add a task</b> <span class="dim">one-time or recurring: bill, renewal, filing, handoff step</span></summary>
     <form id="recform" class="inv-form" autocomplete="off">${recFormBody(null,progs)}
-      <div class="a wide"><button class="btn pri" type="submit">Add duty</button><span class="dim" id="rec-msg" style="font-size:13px">${esc(S.recMsg||"")}</span></div></form></details>`:
+      <div class="a wide"><button class="btn pri" type="submit">Add task</button><span class="dim" id="rec-msg" style="font-size:13px">${esc(S.recMsg||"")}</span></div></form></details>`:
     `<div class="banner info">You can view these duties. Editing is limited to ${esc((me&&me.sport)||"your program")}.</div>`}
   ${S.loaded.recurring?"":'<div class="skel">Reading the Recurring tab...</div>'}
   <div class="inv-list">${list.map(recCard).join("")||(S.loaded.recurring?'<div class="empty">Nothing matches. Add the first duty above.</div>':"")}</div>`;
