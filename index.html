@@ -493,6 +493,7 @@ const user={
 /* ---------- entry point used by the app ---------- */
 window.claude={use:async n=>{await ready;return n==="mcp"?mcp:n==="db"?db:n==="user"?user:null;}};
 window.__adMe=()=>me;
+window.__adToken=async()=>{await ready;return tokenOk();};
 window.__adRead=async(id,range)=>{
   await ready;
   const t=await tokenOk();
@@ -1065,10 +1066,10 @@ function putInv(id,d){return db.doc("inventory/"+id).set(Object.assign({},d,{upd
 const CAL_ID="c_58067dfea1482e3384930cbb383b560142102744243de3940f7900f3eed7908a@group.calendar.google.com";
 const CAL_API="https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(CAL_ID)+"/events";
 const CAL_RULE={"Weekly":"RRULE:FREQ=WEEKLY","Every 2 weeks":"RRULE:FREQ=WEEKLY;INTERVAL=2","Monthly":"RRULE:FREQ=MONTHLY","Quarterly":"RRULE:FREQ=MONTHLY;INTERVAL=3","Every 6 months":"RRULE:FREQ=MONTHLY;INTERVAL=6","Yearly":"RRULE:FREQ=YEARLY"};
-async function calFetch(url,opt){opt=opt||{};const t=await tokenOk();
+async function calFetch(url,opt){opt=opt||{};const t=await window.__adToken();
   const r=await fetch(url,{method:opt.method||"GET",headers:Object.assign({"Authorization":"Bearer "+t},opt.body?{"Content-Type":"application/json"}:{}),body:opt.body?JSON.stringify(opt.body):undefined});
   if(r.status===204||r.status===410||(r.status===404&&opt.method==="DELETE"))return null;
-  if(!r.ok){let m="";try{m=(await r.json()).error.message;}catch(e){}throw err("cal_error",m||("HTTP "+r.status));}
+  if(!r.ok){let m="";try{m=(await r.json()).error.message;}catch(e){}throw new Error(m||("HTTP "+r.status));}
   return r.json();}
 async function calFind(id){const j=await calFetch(CAL_API+"?iCalUID="+encodeURIComponent(id+"@outliers-ad-desk")+"&showDeleted=false&maxResults=5");
   return ((j&&j.items)||[]).filter(e=>e.status!=="cancelled");}
