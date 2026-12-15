@@ -189,6 +189,16 @@ tr.det td{background:var(--surface2);font-size:14px}
 .inv{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .inv.flag{border-color:var(--warn)}
 .inv.gone{opacity:.65}
+.inv.over{border-color:var(--bad);border-left:5px solid var(--bad)}
+.rec.flag{border-left:5px solid var(--warn)}
+.recrem{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:0;min-width:0}
+.recrem legend{font-size:13px;color:var(--muted);padding:0 4px}
+.recchk{display:flex;flex-wrap:wrap;gap:6px 16px}
+.recchk label.chk{display:flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)}
+.recchk label.chk input{width:auto;margin:0}
+.recrow{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.recrow label{flex:1 1 180px}
+.inv-form textarea{width:100%;font:inherit}
 .inv .tt{font-weight:700;font-size:16px;overflow-wrap:anywhere}
 .inv .m{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--muted)}
 .inv .m b{color:var(--fg);font-weight:600}
@@ -233,7 +243,8 @@ const COLS={
   fixes:{tab:"Fixes State",n:13},
   scrubreq:{tab:"Scrub Requests",n:7},
   inventory:{tab:"Inventory",n:17},
-  invphoto:{tab:"Inventory Photos",n:6}
+  invphoto:{tab:"Inventory Photos",n:6},
+  recurring:{tab:"Recurring",n:16}
 };
 let token=null,tokenExp=0,tc=null,me={email:"",name:"",role:"viewer",sport:""};
 const cache={};            // sheet name -> last values read (for sport lookups)
@@ -396,6 +407,7 @@ function rowOut(c,id,d){
   else if(c==="fixes")r=[id,d.gid||"",d.sport||"",d.time||"",d.ha||"",d.opp||"",d.decision||"",d.note||"",d.applied?"yes":"",d.verified?"yes":"",disp(d.updated),me.name||me.email];
   else if(c==="inventory")r=[id,d.item||"",d.program||"",d.category||"",d.qty==null?"":d.qty,d.condition||"",d.location||"",d.custodian||"",d.acquired||"",d.checked||"",d.replaceBy||"",d.status||"",d.cost||"",d.notes||"",disp(d.updated),me.name||me.email];
   else if(c==="invphoto")r=[id,d.item||"",d.program||"",disp(d.added),d.by||""];
+  else if(c==="recurring")r=[id,d.title||"",d.freq||"",d.account||"",d.next||"",(d.rem||[]).join(", ")+(+d.daily?(d.rem&&d.rem.length?", ":"")+"daily last "+d.daily+" d":""),d.url||"",d.owner||"",d.program||"",d.status||"",d.lastDone||"",d.doneBy||"",d.notes||"",disp(d.updated),me.name||me.email];
   else r=[id,d.status||"",disp(d.requestedAt),disp(d.checkedAt),d.summary||""];
   while(r.length<n-1)r.push("");
   r.push(JSON.stringify(Object.assign({},d,c==="strategy"&&!d.sport?{}:{})));
@@ -426,7 +438,7 @@ function checkDocWrite(c,id,data){
   if(c==="scrubreq")throw denyWrite();
   const old=(docsCache[c]||{})[id]||{};
   const sport=c==="strategy"?(data&&data.sport)||id:(data&&(data.sport||data.program))||old.sport||old.program;
-  if((c==="inventory"||c==="invphoto")&&old.program&&!sportMatch(old.program))throw denyWrite(old.program);
+  if((c==="inventory"||c==="invphoto"||c==="recurring")&&old.program&&!sportMatch(old.program))throw denyWrite(old.program);
   if(!sportMatch(sport))throw denyWrite(sport);
 }
 const db={
@@ -519,11 +531,11 @@ const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M", SERVER="Google Sheet
 const SRC={games:"Games!A1:T400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200",bud:"Budget!A1:H60"};
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["signups","Sign-ups"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"],["inventory","Inventory"]];
+const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["signups","Sign-ups"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"],["inventory","Inventory"],["recurring","Recurring"]];
 const DAY=864e5;
 
-const S={inv:[],photos:[],invPhotoSub:false,phMsg:{},budNotes:[],trans:[],su:{rows:[],log:{},errs:[],loading:false,at:0,msg:""},suSel:{},games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
-  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan",iprog:"All",istat:"Active",iq:"",icat:"All",susport:"All",sutype:"All",suq:"",suplayers:false},
+const S={rec:[],recMsg:"",inv:[],photos:[],invPhotoSub:false,phMsg:{},budNotes:[],trans:[],su:{rows:[],log:{},errs:[],loading:false,at:0,msg:""},suSel:{},games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
+  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan",iprog:"All",istat:"Active",iq:"",icat:"All",susport:"All",sutype:"All",suq:"",suplayers:false,rprog:"All",rfreq:"All",rshow:"Active",rq:""},
   open:{},saveMsg:"",dirty:false,mcp:null,mcpNull:false};
 
 /* ---------- helpers ---------- */
@@ -675,6 +687,8 @@ function viewBriefing(){
       <p class="dim" style="margin:8px 0 0;font-size:13px">Enter fixes on the <a href="#fixes">Fixes</a> page. Nothing here changes BAND, MaxPreps or GameChanger.</p></section>
     <section class="panel"><h3>Waiting on a reply<span>${schools.length} schools</span></h3><div class="list">${
       (S.loaded.contacts||S.loaded.ad||S.loaded.comms)?(schools.slice(0,8).map(s=>`<div class="row" style="grid-template-columns:1fr auto"><div class="t">${esc(s.school)}<small>${esc(s.ad||"")}</small></div><div class="num dim">${s.waitDays} d</div></div>`).join("")||'<div class="empty">No outbound messages are waiting.</div>'):'<div class="empty">Reading contacts...</div>'}</div></section>
+    <section class="panel"><h3>Recurring reminders<span>${recLive().length} active</span></h3><div class="list">${
+      S.loaded.recurring?(recLive().slice(0,8).map(x=>{const st=recState(x),u=isoToU(x.next);return `<div class="row" style="grid-template-columns:78px 1fr auto"><div class="d">${esc(fmtD(u))}<small>${esc(String(x.next).slice(0,4))}</small></div><div class="t"><a href="#recurring">${esc(x.title)}</a><small>${esc(x.account||x.program||"")}</small></div><div>${pill(st.label,st.cls)}</div></div>`;}).join("")||'<div class="empty">No recurring reminders right now.</div>'):'<div class="empty">Reading recurring duties...</div>'}</div></section>
     <section class="panel"><h3>Tasks due<span>${S.dbOk?"from the Tasks board":"board unavailable"}</span></h3><div class="list">${
       dueSoon.slice(0,8).map(x=>`<div class="row" style="grid-template-columns:78px 1fr"><div class="d">${esc(fmtD(x.u))}<small>${x.u<t?"overdue":"due"}</small></div><div class="t">${esc(x.title)}<small>${esc(x.sport||"All sports")}</small></div></div>`).join("")||'<div class="empty">Nothing due in the next 7 days.</div>'}</div></section>
   </div>`;
@@ -1044,6 +1058,104 @@ async function addPhoto(itemId,file,program){
 }
 function putInv(id,d){return db.doc("inventory/"+id).set(Object.assign({},d,{updated:Date.now()})).catch(e=>{S.invMsg="Not saved ("+(e.message||e.code||"error")+")";softRender();throw e;});}
 
+/* ---------- recurring ---------- */
+const RFREQ=["Weekly","Every 2 weeks","Monthly","Quarterly","Every 6 months","Yearly"];
+const RSTAT=["Active","Paused","Retired"];
+const RREM=[["3m","3 months"],["2m","2 months"],["1m","1 month"],["3w","3 weeks"],["2w","2 weeks"],["1w","1 week"],["3d","3 days"],["1d","1 day"],["0d","Day of"]];
+const RUNIT={d:"day",w:"week",m:"month"};
+function addMonths(u,n,day){const d=new Date(u);let y=d.getUTCFullYear(),m=d.getUTCMonth()+n;y+=Math.floor(m/12);m=((m%12)+12)%12;
+  const last=new Date(Date.UTC(y,m+1,0)).getUTCDate();return Date.UTC(y,m,Math.min(day||d.getUTCDate(),last));}
+function recStep(x,u){const day=x.day||new Date(isoToU(x.next)||u).getUTCDate();
+  switch(x.freq){case "Weekly":return u+7*DAY;case "Every 2 weeks":return u+14*DAY;case "Monthly":return addMonths(u,1,day);
+    case "Quarterly":return addMonths(u,3,day);case "Every 6 months":return addMonths(u,6,day);default:return addMonths(u,12,day);}}
+function remParse(s){const m=String(s||"").trim().toLowerCase().match(/^(\d{1,3})\s*([dwm])/);return m?{n:+m[1],u:m[2]}:null;}
+function remLabel(c){const p=remParse(c);if(!p)return c;if(p.n===0)return "Day of";return p.n+" "+RUNIT[p.u]+(p.n>1?"s":"")+" before";}
+function remDate(due,c){const p=remParse(c);if(!p)return null;return p.u==="m"?addMonths(due,-p.n):due-p.n*(p.u==="w"?7:1)*DAY;}
+function recReminders(x){const due=isoToU(x.next);if(due==null)return [];const out=[];
+  (x.rem||[]).forEach(c=>{const u=remDate(due,c);if(u!=null)out.push({u,label:remLabel(c)});});
+  for(let i=1;i<=(+x.daily||0);i++)out.push({u:due-i*DAY,label:"Daily ("+i+" day"+(i>1?"s":"")+" out)"});
+  const seen={};return out.filter(r=>seen[r.u]?false:(seen[r.u]=1)).sort((a,b)=>a.u-b.u);}
+function recState(x){const t=todayU(),due=isoToU(x.next);
+  if(/paused|retired/i.test(x.status||""))return {k:"off",label:x.status,cls:"na"};
+  if(due==null)return {k:"nodate",label:"No due date",cls:"warn"};
+  const rs=recReminders(x),today=rs.find(r=>r.u===t),past=rs.filter(r=>r.u<=t),nxt=rs.find(r=>r.u>t);
+  if(t>due)return {k:"over",label:"Overdue "+(-daysTo(due))+" d",cls:"bad",rs,nxt};
+  if(t===due)return {k:"today",label:"Due today",cls:"bad",rs,nxt};
+  if(today)return {k:"ping",label:"Reminder today: "+today.label,cls:"warn",rs,nxt};
+  if(past.length)return {k:"window",label:"Due in "+daysTo(due)+" d",cls:"warn",rs,nxt};
+  return {k:"later",label:"Due in "+daysTo(due)+" d",cls:"ok",rs,nxt};}
+function recLive(){return S.rec.filter(x=>{const k=recState(x).k;return k==="over"||k==="today"||k==="ping"||k==="window";}).sort((a,b)=>isoToU(a.next)-isoToU(b.next));}
+function canRec(p){return canInv(p);}
+function recField(id,label,val,type,extra){return `<label>${esc(label)}<input type="${type||"text"}" data-r="${id}" value="${esc(val==null?"":val)}"${extra||""}></label>`;}
+function recSel(id,label,opts,val){return `<label>${esc(label)}<select data-r="${id}">${opts.map(o=>`<option${o===val?" selected":""}>${esc(o)}</option>`).join("")}</select></label>`;}
+function recFormBody(x,progs){x=x||{};const rem=x.rem||["1m","1w","1d"];const std=RREM.map(r=>r[0]);const custom=rem.filter(c=>!std.includes(c));
+  return recField("title","What needs doing",x.title,"text"," required placeholder=\"File IRS 990-N e-Postcard\"")+
+  recField("account","Account / service",x.account,"text"," placeholder=\"IRS e-Postcard\"")+
+  `<label class="wide">Link to the account (where to update it)<input type="url" data-r="url" value="${esc(x.url||"")}" placeholder="https://"></label>`+
+  recSel("freq","How often",RFREQ,x.freq||"Yearly")+recField("next","Next due",x.next,"date"," required")+
+  recSel("program","Program",progs,x.program||(progs.includes("Admin")?"Admin":progs[0]))+recField("owner","Who does it",x.owner,"text"," placeholder=\"Brett, then Lara\"")+
+  recField("cost","Cost",x.cost,"text"," placeholder=\"$0\"")+recSel("status","Status",RSTAT,x.status||"Active")+
+  `<fieldset class="wide recrem"><legend>Reminders before the due date</legend><div class="recchk">${RREM.map(r=>`<label class="chk"><input type="checkbox" data-rem="${r[0]}"${rem.includes(r[0])?" checked":""}> ${esc(r[1])}</label>`).join("")}</div>
+    <div class="recrow"><label>Daily reminders for the last how many days (0 = none)<input type="number" data-r="daily" min="0" max="31" step="1" value="${esc(x.daily==null?0:x.daily)}"></label>
+    <label>Other reminders<input type="text" data-r="custom" value="${esc(custom.join(", "))}" placeholder="10d, 6w, 4m"></label></div>
+    <p class="dim" style="margin:4px 0 0;font-size:12.5px">Use d for days, w for weeks, m for months. Every reminder clears when you mark the item done, and starts again for the next due date.</p></fieldset>`+
+  `<label class="wide">Steps and notes (no passwords)<textarea data-r="notes" rows="3" placeholder="What to file, what you need on hand, who to call">${esc(x.notes||"")}</textarea></label>`;}
+function recRead(form){const o={};form.querySelectorAll("[data-r]").forEach(i=>{o[i.dataset.r]=i.value.trim();});
+  const rem=[...form.querySelectorAll("[data-rem]:checked")].map(i=>i.dataset.rem);
+  String(o.custom||"").split(/[,\s]+/).forEach(c=>{const p=remParse(c);if(p){const k=p.n+p.u;if(!rem.includes(k))rem.push(k);}});
+  delete o.custom;o.rem=rem;o.daily=Math.max(0,Math.min(31,parseInt(o.daily,10)||0));
+  const u=isoToU(o.next);if(u!=null)o.day=new Date(u).getUTCDate();return o;}
+function putRec(id,d){return db.doc("recurring/"+id).set(Object.assign({},d,{updated:Date.now()})).catch(e=>{S.recMsg="Not saved ("+(e.message||e.code||"error")+")";softRender();throw e;});}
+function recDone(x){const t=todayU(),due=isoToU(x.next);if(due==null)return;
+  let n=recStep(x,due);while(n<=t)n=recStep(x,n);
+  const by=me.name||me.email;
+  const d=Object.assign({},x,{prevNext:x.next,next:iso(n),lastDone:iso(t),doneFor:x.next,doneBy:by,
+    log:[tStamp()+": done for "+fmtD(due)+" "+String(x.next).slice(0,4)+" ("+by+")",...(x.log||[])].slice(0,40)});delete d.id;return putRec(x.id,d);}
+function recUndo(x){if(!x.prevNext)return;const d=Object.assign({},x,{next:x.prevNext,prevNext:"",lastDone:"",doneFor:"",doneBy:"",
+  log:[tStamp()+": undo done ("+(me.name||me.email)+")",...(x.log||[])].slice(0,40)});delete d.id;return putRec(x.id,d);}
+function recCard(x){
+  const ok=canRec(x.program)&&S.dbOk,w=ok?"":" disabled",st=recState(x),due=isoToU(x.next);
+  const rs=st.rs||[],t=todayU(),editing=S.open["red"+x.id];
+  const remLine=rs.length?rs.map(r=>`<span class="pill ${r.u<t?"na":r.u===t?"warn":"info"}" title="${esc(r.label)}">${esc(fmtD(r.u))}</span>`).join(""):'<span class="dim">No reminders set</span>';
+  return `<div class="inv rec ${st.k==="over"||st.k==="today"?"over":st.k==="ping"||st.k==="window"?"flag":""}${st.k==="off"?" gone":""}">
+    <div class="tt">${esc(x.title)}</div>
+    <div class="m"><span class="pill na">${esc(x.program||"Admin")}</span><span>${esc(x.freq||"Yearly")}</span>${pill(st.label,st.cls)}</div>
+    <div class="m"><span>Next due <b>${due!=null?esc(fmtD(due,true)+" "+String(x.next).slice(0,4)):"not set"}</b></span>${x.owner?`<span>Who <b>${esc(x.owner)}</b></span>`:""}${x.cost?`<span>Cost <b>${esc(x.cost)}</b></span>`:""}</div>
+    ${x.account||x.url?`<div class="m">${x.account?`<span>Account <b>${esc(x.account)}</b></span>`:""}${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">Open the account</a>`:""}</div>`:""}
+    <div class="m"><span>Reminders</span>${remLine}</div>
+    ${st.nxt&&st.k!=="off"?`<div class="m"><span>Next reminder <b>${esc(fmtD(st.nxt.u,true))}</b> (${esc(st.nxt.label)})</span></div>`:""}
+    ${x.lastDone?`<div class="m"><span>Last done <b>${esc(fmtD(isoToU(x.lastDone))+" "+String(x.lastDone).slice(0,4))}</b>${x.doneBy?" by "+esc(x.doneBy):""}</span></div>`:""}
+    ${x.notes?`<div class="m" style="white-space:pre-wrap">${esc(x.notes)}</div>`:""}
+    ${S.open["rlog"+x.id]&&(x.log||[]).length?`<div class="m" style="white-space:pre-wrap">${esc((x.log||[]).join("\n"))}</div>`:""}
+    ${editing&&ok?`<form class="inv-form recedit" data-id="${esc(x.id)}" autocomplete="off">${recFormBody(x,PROGRAMS.filter(canRec))}<div class="a wide"><button class="btn pri sm" type="submit">Save</button><button class="btn sm ghost" type="button" data-act="redclose" data-id="${esc(x.id)}">Cancel</button></div></form>`:""}
+    <div class="a">
+      ${st.k==="off"||due==null?"":S.open["rdone"+x.id]?`<button class="btn sm pri" data-act="recdone" data-id="${esc(x.id)}"${w}>Confirm done for ${esc(fmtD(due))}</button><button class="btn sm ghost" data-act="recdonex" data-id="${esc(x.id)}">Cancel</button>`:`<button class="btn sm pri" data-act="recdoneask" data-id="${esc(x.id)}"${w}>Completed</button>`}
+      ${x.prevNext&&x.lastDone===iso(t)?`<button class="btn sm ghost" data-act="recundo" data-id="${esc(x.id)}"${w}>Undo</button>`:""}
+      ${editing?"":`<button class="btn sm" data-act="redopen" data-id="${esc(x.id)}"${w}>Edit</button>`}
+      ${(x.log||[]).length?`<button class="btn sm ghost" data-act="toggle" data-id="rlog${esc(x.id)}">History</button>`:""}
+      ${S.open["rrm"+x.id]?`<button class="btn sm" data-act="recrm" data-id="${esc(x.id)}" style="border-color:var(--bad);color:var(--bad)"${w}>Confirm remove</button>`:`<button class="btn sm ghost" data-act="recrmask" data-id="${esc(x.id)}"${w}>Remove</button>`}
+    </div></div>`;
+}
+function viewRecurring(){
+  const f=S.f,q=f.rq.toLowerCase(),progs=PROGRAMS.filter(canRec);
+  const list=S.rec.filter(x=>(f.rprog==="All"||x.program===f.rprog)&&(f.rfreq==="All"||x.freq===f.rfreq)&&
+    (f.rshow==="All"||(f.rshow==="Reminding now"?recLive().includes(x):f.rshow==="Active"?!/paused|retired/i.test(x.status||""):x.status===f.rshow))&&
+    (!q||[x.title,x.account,x.owner,x.notes].join(" ").toLowerCase().includes(q)))
+    .sort((a,b)=>(isoToU(a.next)||9e15)-(isoToU(b.next)||9e15));
+  const act=S.rec.filter(x=>!/paused|retired/i.test(x.status||"")),live=recLive(),over=act.filter(x=>recState(x).k==="over");
+  const d30=act.filter(x=>{const u=isoToU(x.next);return u!=null&&u-todayU()<=30*DAY&&u>=todayU();});
+  return head("Recurring","Weekly, monthly and yearly duties with a link to each account. Reminders show here and on the Briefing until you mark the item done. Lives in the Recurring tab of the tracker Sheet.",
+    `<div class="filters">${sel("rprog","Program",["All",...PROGRAMS],f.rprog)}${sel("rfreq","How often",["All",...RFREQ],f.rfreq)}${sel("rshow","Show",["Active","Reminding now","All",...RSTAT],f.rshow)}<label>Search<input type="search" id="sf-rq" data-f="rq" value="${esc(f.rq)}" placeholder="Duty, account, person"></label></div>`)+
+  (S.dbOk?"":'<div class="banner info">Recurring needs the Sheet connection, which is not available right now.</div>')+
+  `<div class="strip"><div><b>${act.length}</b><em>Active duties</em></div><div><b>${live.length}</b><em>Reminding now</em></div><div><b>${over.length}</b><em>Overdue</em></div><div><b>${d30.length}</b><em>Due in 30 days</em></div></div>
+  ${progs.length&&S.dbOk?`<details class="panel"${S.open.recadd?" open":""}><summary data-act="toggle" data-id="recadd"><b>Add a recurring duty</b> <span class="dim">bill, renewal, filing, check-in</span></summary>
+    <form id="recform" class="inv-form" autocomplete="off">${recFormBody(null,progs)}
+      <div class="a wide"><button class="btn pri" type="submit">Add duty</button><span class="dim" id="rec-msg" style="font-size:13px">${esc(S.recMsg||"")}</span></div></form></details>`:
+    `<div class="banner info">You can view these duties. Editing is limited to ${esc((me&&me.sport)||"your program")}.</div>`}
+  ${S.loaded.recurring?"":'<div class="skel">Reading the Recurring tab...</div>'}
+  <div class="inv-list">${list.map(recCard).join("")||(S.loaded.recurring?'<div class="empty">Nothing matches. Add the first duty above.</div>':"")}</div>`;
+}
+
 /* ---------- Ask Claude ---------- */
 const ASK_TYPES=["Add a game","Change a game (date, time, place)","Cancel a game","Draft an email to a team","Baseball volunteers","Update BAND / MaxPreps / GameChanger","Something else"];
 const VOL_HOME=["Scorebook / GameChanger","Pitch count","Field prep (chalk, bases)","Concessions","Gate / admission","PA / music","Umpire host","Field cleanup"];
@@ -1271,7 +1383,7 @@ function curView(){const h=(location.hash||"").replace("#","");return VIEWS.some
 function render(){
   const v=curView();
   $("nav").innerHTML=VIEWS.map(x=>`<a href="#${x[0]}" class="${x[0]===v?"on":""}"${x[0]===v?' aria-current="page"':""}>${x[1]}</a>`).join("");
-  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,signups:viewSignups,transition:viewTransition,ask:viewAsk,budget:viewBudget,inventory:viewInventory}[v];
+  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,signups:viewSignups,transition:viewTransition,ask:viewAsk,budget:viewBudget,inventory:viewInventory,recurring:viewRecurring}[v];
   let html="";try{html=fn();}catch(e){html=`<div class="banner bad">This section hit an error: ${esc(e.message)}</div>`;}
   $("main").innerHTML=html;
   renderBanners();
@@ -1281,7 +1393,7 @@ function render(){
 }
 function softRender(){
   const a=document.activeElement;
-  if(a&&(a.tagName==="TEXTAREA"||a.tagName==="INPUT"&&a.id&&a.id.startsWith("sf-")||a.id==="t-title"||a.id==="t-notes"||(a.closest&&a.closest("#askform,.volform,#tqform,#invform,.invedit"))||(a.closest&&a.closest(".fixcard,#fxnew")))){S.dirty=true;return;}
+  if(a&&(a.tagName==="TEXTAREA"||a.tagName==="INPUT"&&a.id&&a.id.startsWith("sf-")||a.id==="t-title"||a.id==="t-notes"||(a.closest&&a.closest("#askform,.volform,#tqform,#invform,.invedit,#recform,.recedit"))||(a.closest&&a.closest(".fixcard,#fxnew")))){S.dirty=true;return;}
   render();
 }
 function renderBanners(){
@@ -1482,6 +1594,14 @@ document.addEventListener("click",ev=>{
   else if(a==="edopen"){S.open["ed"+el.dataset.id]=true;render();}
   else if(a==="edclose"){delete S.open["ed"+el.dataset.id];render();}
   else if(a==="invcheck"&&db){const x=S.inv.find(i=>i.id===el.dataset.id);if(x){const n=Object.assign({},x,{checked:iso(todayU())});delete n.id;putInv(x.id,n).catch(()=>{});}}
+  else if(a==="recdoneask"){S.open["rdone"+el.dataset.id]=true;render();}
+  else if(a==="recdonex"){delete S.open["rdone"+el.dataset.id];render();}
+  else if(a==="recdone"&&db){const x=S.rec.find(i=>i.id===el.dataset.id);delete S.open["rdone"+el.dataset.id];if(x)recDone(x).catch(()=>{});render();}
+  else if(a==="recundo"&&db){const x=S.rec.find(i=>i.id===el.dataset.id);if(x)recUndo(x).catch(()=>{});}
+  else if(a==="redopen"){S.open["red"+el.dataset.id]=true;render();}
+  else if(a==="redclose"){delete S.open["red"+el.dataset.id];render();}
+  else if(a==="recrmask"){S.open["rrm"+el.dataset.id]=true;render();}
+  else if(a==="recrm"&&db){db.doc("recurring/"+el.dataset.id).delete().catch(e=>{S.recMsg="Not removed ("+(e.message||e.code)+")";softRender();});delete S.open["rrm"+el.dataset.id];}
   else if(a==="invrmask"){S.open["irm"+el.dataset.id]=true;render();}
   else if(a==="invrm"&&db){const id=el.dataset.id;db.doc("inventory/"+id).delete().then(()=>Promise.all(invPhotos(id).map(p=>db.doc("invphoto/"+p.id).delete().catch(()=>{})))).catch(e=>{S.invMsg="Not removed ("+(e.message||e.code)+")";softRender();});delete S.open["irm"+id];}
 });
@@ -1517,6 +1637,14 @@ document.addEventListener("submit",ev=>{
     putInv(id,d).then(()=>{delete S.open["ed"+id];if(document.activeElement)document.activeElement.blur();render();}).catch(()=>{});
     if(d.program!==x.program)invPhotos(id).forEach(p=>{const n=Object.assign({},p,{program:d.program});delete n.id;db.doc("invphoto/"+p.id).set(n).catch(()=>{});});
     return;}
+  if(ev.target.id==="recform"){ev.preventDefault();if(!db)return;
+    const d=recRead(ev.target);if(!d.title||!d.next)return;d.created=Date.now();d.log=[tStamp()+": added ("+(me.name||me.email)+")"];
+    const id="r"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);S.recMsg="Saving...";softRender();
+    putRec(id,d).then(()=>{S.recMsg="Added "+d.title+".";ev.target.reset();if(document.activeElement)document.activeElement.blur();render();}).catch(()=>{});return;}
+  if(ev.target.classList&&ev.target.classList.contains("recedit")){ev.preventDefault();if(!db)return;
+    const id=ev.target.dataset.id,x=S.rec.find(i=>i.id===id);if(!x)return;
+    const d=Object.assign({},x,recRead(ev.target));delete d.id;if(!d.title)return;
+    putRec(id,d).then(()=>{delete S.open["red"+id];if(document.activeElement)document.activeElement.blur();render();}).catch(()=>{});return;}
   if(ev.target.id==="tqform"){ev.preventDefault();if(!db)return;
     const txt=$("tq-text").value.trim();if(!txt)return;
     putTask({id:newId(),title:"Claude: Transition question - "+txt.slice(0,80),sport:"",due:"",status:"todo",priority:"normal",notes:"Request: "+txt+" | From: "+(me.name||me.email),created:Date.now()});
@@ -1554,6 +1682,7 @@ function copyBrief(btn){
   (next.length?next:[null]).forEach(g=>L.push(g?"-"+fmtD(g.d,true)+" "+fmtT(g.time)+", "+g.sport+" "+g.level+" vs "+g.opp+" ("+g.ha+", "+g.status+")":"-Nothing on the schedule"));
   L.push("","Not confirmed yet:");(un.length?un:[null]).forEach(g=>L.push(g?"-"+fmtD(g.d)+" "+g.sport+" "+g.level+" "+g.opp+" ("+g.status+")":"-Nothing"));
   L.push("","Waiting on replies:");(wait.length?wait:[null]).forEach(s=>L.push(s?"-"+s.school+", "+s.waitDays+" days":"-None"));
+  L.push("","Recurring reminders:");(recLive().length?recLive():[null]).forEach(x=>L.push(x?"-"+fmtD(isoToU(x.next))+" "+x.title+" ("+recState(x).label+")":"-None"));
   L.push("","Tasks due in 7 days:");(due.length?due:[null]).forEach(x=>L.push(x?"-"+fmtD(isoToU(x.due))+" "+x.title:"-None"));
   const txt=L.join("\n");
   const done=ok=>{btn.textContent=ok?"Copied":"Select and copy below";if(!ok){const pre=document.createElement("textarea");pre.value=txt;pre.style.cssText="width:100%;height:220px;margin-top:10px";btn.parentNode.appendChild(pre);pre.select();}setTimeout(()=>{btn.textContent="Copy briefing text";},2500);};
@@ -1581,6 +1710,7 @@ async function boot(){
       db=dbx;S.dbOk=true;
       db.collection("tasks").onSnapshot(s=>{S.tasks=s.docs.map(d=>Object.assign({id:d.id},d.data()));softRender();},()=>{S.dbOk=false;softRender();});
       db.collection("inventory").onSnapshot(s=>{S.inv=s.docs.map(d=>Object.assign({id:d.id},d.data()));S.loaded.inventory=true;softRender();},()=>{S.loaded.inventory=true;softRender();});
+      db.collection("recurring").onSnapshot(s=>{S.rec=s.docs.map(d=>Object.assign({id:d.id},d.data()));S.loaded.recurring=true;softRender();},()=>{S.loaded.recurring=true;softRender();});
       db.collection("scrubreq").onSnapshot(s=>{const o={};s.docs.forEach(d=>{o[d.id]=d.data();});S.scrubreq=o;renderScrub();},()=>{});
       db.collection("fixes").onSnapshot(s=>{const o={};s.docs.forEach(d=>{o[d.id]=d.data();});S.fixes=o;softRender();},()=>{});
       db.collection("strategy").onSnapshot(s=>{const o={};s.docs.forEach(d=>{o[d.id]=d.data();});S.strat=o;if(!(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.sf!==undefined))softRender();},()=>{});
