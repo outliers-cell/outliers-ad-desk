@@ -234,7 +234,7 @@ tr.det td{background:var(--surface2);font-size:14px}
 "use strict";
 const CLIENT_ID="267709633404-4gmbf096fe1snmfh9ih69elts63v3bmr.apps.googleusercontent.com";
 const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M";
-const SCOPES="https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email";
+const SCOPES="https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.events";
 const API="https://sheets.googleapis.com/v4/spreadsheets/"+SHEET;
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const COLS={
@@ -1060,6 +1060,33 @@ async function addPhoto(itemId,file,program){
 }
 function putInv(id,d){return db.doc("inventory/"+id).set(Object.assign({},d,{updated:Date.now()})).catch(e=>{S.invMsg="Not saved ("+(e.message||e.code||"error")+")";softRender();throw e;});}
 
+
+/* ---------- calendar sync (Outliers AD Tasks calendar) ---------- */
+const CAL_ID="c_58067dfea1482e3384930cbb383b560142102744243de3940f7900f3eed7908a@group.calendar.google.com";
+const CAL_API="https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(CAL_ID)+"/events";
+const CAL_RULE={"Weekly":"RRULE:FREQ=WEEKLY","Every 2 weeks":"RRULE:FREQ=WEEKLY;INTERVAL=2","Monthly":"RRULE:FREQ=MONTHLY","Quarterly":"RRULE:FREQ=MONTHLY;INTERVAL=3","Every 6 months":"RRULE:FREQ=MONTHLY;INTERVAL=6","Yearly":"RRULE:FREQ=YEARLY"};
+async function calFetch(url,opt){opt=opt||{};const t=await tokenOk();
+  const r=await fetch(url,{method:opt.method||"GET",headers:Object.assign({"Authorization":"Bearer "+t},opt.body?{"Content-Type":"application/json"}:{}),body:opt.body?JSON.stringify(opt.body):undefined});
+  if(r.status===204||r.status===410||(r.status===404&&opt.method==="DELETE"))return null;
+  if(!r.ok){let m="";try{m=(await r.json()).error.message;}catch(e){}throw err("cal_error",m||("HTTP "+r.status));}
+  return r.json();}
+async function calFind(id){const j=await calFetch(CAL_API+"?iCalUID="+encodeURIComponent(id+"@outliers-ad-desk")+"&showDeleted=false&maxResults=5");
+  return ((j&&j.items)||[]).filter(e=>e.status!=="cancelled");}
+function calBody(id,x){const due=isoToU(x.next);
+  const mins=[];(x.rem||[]).forEach(c=>{const u=remDate(due,c);if(u!=null){const d=Math.round((due-u)/DAY);if(d<=28)mins.push(d===0?0:d*1440-540);}});
+  for(let i=1;i<=Math.min(+x.daily||0,28);i++)mins.push(i*1440-540);
+  const ov=[...new Set(mins)].sort((a,b)=>a-b).slice(0,5).map(m=>({method:"popup",minutes:Math.max(0,m)}));
+  const desc=[x.account?"Account: "+x.account:"",x.url?"Link: "+x.url:"",x.owner?"Who: "+x.owner:"",x.freq?"How often: "+x.freq:"",x.notes||"","","Mark it done in the AD Desk: https://outliers-cell.github.io/outliers-ad-desk/#recurring"].filter((l,i,a)=>l!==""||i===a.length-2).join("\n");
+  const b={summary:x.title,description:desc,start:{date:iso(due)},end:{date:iso(due+DAY)},transparency:"transparent",iCalUID:id+"@outliers-ad-desk",reminders:{useDefault:false,overrides:ov}};
+  if(x.freq!=="One-time"&&CAL_RULE[x.freq])b.recurrence=[CAL_RULE[x.freq]];return b;}
+async function calSync(id,x){
+  try{const have=await calFind(id);
+    if(!x||/paused|retired/i.test(x.status||"")||isoToU(x.next)==null){for(const e of have)await calFetch(CAL_API+"/"+encodeURIComponent(e.id),{method:"DELETE"});return;}
+    const b=calBody(id,x);
+    if(have.length){const e=have[0];delete b.iCalUID;await calFetch(CAL_API+"/"+encodeURIComponent(e.id),{method:"PUT",body:b});
+      for(const extra of have.slice(1))await calFetch(CAL_API+"/"+encodeURIComponent(extra.id),{method:"DELETE"});}
+    else await calFetch(CAL_API,{method:"POST",body:b});
+  }catch(e){S.recMsg="Saved in AD Desk. Calendar not updated ("+(e.message||e.code||"error")+")";softRender();}}
 /* ---------- recurring ---------- */
 const RFREQ=["One-time","Weekly","Every 2 weeks","Monthly","Quarterly","Every 6 months","Yearly"];
 const RSTAT=["Active","Paused","Retired"];
@@ -1109,7 +1136,7 @@ function recRead(form){const o={};form.querySelectorAll("[data-r]").forEach(i=>{
   const u=isoToU(o.next);if(u!=null)o.day=new Date(u).getUTCDate();return o;}
 function putRec(id,d){return db.doc("recurring/"+id).set(Object.assign({},d,{updated:Date.now()})).catch(e=>{S.recMsg="Not saved ("+(e.message||e.code||"error")+")";softRender();throw e;});}
 function recDone(x){const t=todayU(),due=isoToU(x.next);if(due==null)return;
-  if(x.freq==="One-time")return db.doc("recurring/"+x.id).delete().catch(e=>{S.recMsg="Not removed ("+(e.message||e.code||"error")+")";softRender();throw e;});
+  if(x.freq==="One-time")return db.doc("recurring/"+x.id).delete().then(()=>calSync(x.id,null)).catch(e=>{S.recMsg="Not removed ("+(e.message||e.code||"error")+")";softRender();throw e;});
   let n=recStep(x,due);while(n<=t)n=recStep(x,n);
   const by=me.name||me.email;
   const d=Object.assign({},x,{prevNext:x.next,next:iso(n),lastDone:iso(t),doneFor:x.next,doneBy:by,
@@ -1604,7 +1631,7 @@ document.addEventListener("click",ev=>{
   else if(a==="redopen"){S.open["red"+el.dataset.id]=true;render();}
   else if(a==="redclose"){delete S.open["red"+el.dataset.id];render();}
   else if(a==="recrmask"){S.open["rrm"+el.dataset.id]=true;render();}
-  else if(a==="recrm"&&db){db.doc("recurring/"+el.dataset.id).delete().catch(e=>{S.recMsg="Not removed ("+(e.message||e.code)+")";softRender();});delete S.open["rrm"+el.dataset.id];}
+  else if(a==="recrm"&&db){const rid=el.dataset.id;db.doc("recurring/"+rid).delete().then(()=>calSync(rid,null)).catch(e=>{S.recMsg="Not removed ("+(e.message||e.code)+")";softRender();});delete S.open["rrm"+el.dataset.id];}
   else if(a==="invrmask"){S.open["irm"+el.dataset.id]=true;render();}
   else if(a==="invrm"&&db){const id=el.dataset.id;db.doc("inventory/"+id).delete().then(()=>Promise.all(invPhotos(id).map(p=>db.doc("invphoto/"+p.id).delete().catch(()=>{})))).catch(e=>{S.invMsg="Not removed ("+(e.message||e.code)+")";softRender();});delete S.open["irm"+id];}
 });
@@ -1643,11 +1670,11 @@ document.addEventListener("submit",ev=>{
   if(ev.target.id==="recform"){ev.preventDefault();if(!db)return;
     const d=recRead(ev.target);if(!d.title||!d.next)return;d.created=Date.now();d.log=[tStamp()+": added ("+(me.name||me.email)+")"];
     const id="r"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);S.recMsg="Saving...";softRender();
-    putRec(id,d).then(()=>{S.recMsg="Added "+d.title+".";ev.target.reset();if(document.activeElement)document.activeElement.blur();render();}).catch(()=>{});return;}
+    putRec(id,d).then(()=>{calSync(id,d);S.recMsg="Added "+d.title+".";ev.target.reset();if(document.activeElement)document.activeElement.blur();render();}).catch(()=>{});return;}
   if(ev.target.classList&&ev.target.classList.contains("recedit")){ev.preventDefault();if(!db)return;
     const id=ev.target.dataset.id,x=S.rec.find(i=>i.id===id);if(!x)return;
     const d=Object.assign({},x,recRead(ev.target));delete d.id;if(!d.title)return;
-    putRec(id,d).then(()=>{delete S.open["red"+id];if(document.activeElement)document.activeElement.blur();render();}).catch(()=>{});return;}
+    putRec(id,d).then(()=>{calSync(id,d);delete S.open["red"+id];if(document.activeElement)document.activeElement.blur();render();}).catch(()=>{});return;}
   if(ev.target.id==="tqform"){ev.preventDefault();if(!db)return;
     const txt=$("tq-text").value.trim();if(!txt)return;
     putTask({id:newId(),title:"Claude: Transition question - "+txt.slice(0,80),sport:"",due:"",status:"todo",priority:"normal",notes:"Request: "+txt+" | From: "+(me.name||me.email),created:Date.now()});
