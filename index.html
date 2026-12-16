@@ -255,16 +255,25 @@ let signedIn=false;
 
 function err(code,msg){const e=new Error(msg||code);e.code=code;return e;}
 function $(id){return document.getElementById(id);}
+const SESS="ad_sess";
+function saveSess(){try{localStorage.setItem(SESS,JSON.stringify({t:token,x:tokenExp,e:me.email||(loadSess().e||"")}));localStorage.setItem("ad_signed","1");}catch(e){}}
+function loadSess(){try{return JSON.parse(localStorage.getItem(SESS)||"{}")||{};}catch(e){return {};}}
+function clearSess(){try{localStorage.removeItem(SESS);localStorage.removeItem("ad_signed");}catch(e){}}
+(function(){const s=loadSess();if(s.t&&s.x&&Date.now()<s.x-60000){token=s.t;tokenExp=s.x;}})();
 
 /* ---------- sign-in ---------- */
 function gate(show,msg){
   let g=$("gate");
   if(!g){
     g=document.createElement("div");g.id="gate";
-    g.innerHTML='<div class="gbox"><div class="gtitle"><i>Outliers</i> AD Desk</div><p class="gsub">Fayetteville Homeschool Sports</p><p id="gmsg" class="gmsg"></p><button id="gbtn" class="btn pri" type="button">Sign in with Google</button><p class="gnote">Use your fayhomeschoolsports.org account.</p></div>';
+    g.innerHTML='<div class="gbox"><div class="gtitle"><i>Outliers</i> AD Desk</div><p class="gsub">Fayetteville Homeschool Sports</p><p id="gmsg" class="gmsg"></p><button id="gcont" class="btn pri" type="button" hidden>Continue</button><button id="gbtn" class="btn pri" type="button">Sign in with Google</button><p class="gnote">Use your fayhomeschoolsports.org account.</p></div>';
     document.body.appendChild(g);
     $("gbtn").addEventListener("click",()=>requestToken(true).catch(()=>{}));
+    $("gcont").addEventListener("click",()=>requestToken(false).catch(()=>requestToken(true).catch(()=>{})));
   }
+  const se=loadSess().e;const gc=$("gcont"),gb=$("gbtn");
+  if(se&&show){gc.hidden=false;gc.textContent="Continue as "+se;gb.className="btn";gb.textContent="Use a different account";}
+  else{gc.hidden=true;gb.className="btn pri";gb.textContent="Sign in with Google";}
   g.hidden=!show;
   if(msg!=null)$("gmsg").textContent=msg;
 }
@@ -278,15 +287,16 @@ function requestToken(interactive){
     try{
       await waitGsi();
       if(!tc){
-        tc=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,hd:"fayhomeschoolsports.org",callback:()=>{},error_callback:()=>{}});
+        const hint=loadSess().e||undefined;
+        tc=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,hd:"fayhomeschoolsports.org",include_granted_scopes:true,hint:hint,login_hint:hint,callback:()=>{},error_callback:()=>{}});
       }
       tc.callback=r=>{
         pending=null;
-        if(r&&r.access_token){token=r.access_token;tokenExp=Date.now()+(+r.expires_in||3600)*1000;try{localStorage.setItem("ad_signed","1");}catch(e){}res(token);}
+        if(r&&r.access_token){token=r.access_token;tokenExp=Date.now()+(+r.expires_in||3600)*1000;saveSess();res(token);}
         else{rej(err("needs_reauth",(r&&r.error)||"Sign-in failed"));}
       };
       tc.error_callback=e=>{pending=null;rej(err("needs_reauth",(e&&e.type)||"Sign-in was closed"));};
-      tc.requestAccessToken({prompt:interactive?"select_account":""});
+      const h=loadSess().e;tc.requestAccessToken(interactive?{prompt:"select_account"}:Object.assign({prompt:""},h?{hint:h,login_hint:h}:{}));
     }catch(e){pending=null;rej(e);}
   });
   return pending;
@@ -294,14 +304,14 @@ function requestToken(interactive){
 async function tokenOk(){
   if(token&&Date.now()<tokenExp-60000)return token;
   try{return await requestToken(false);}
-  catch(e){gate(true,"Your sign-in expired. Please sign in again.");throw err("needs_reauth","Sign in again");}
+  catch(e){gate(true,"Tap Continue to stay signed in.");throw err("needs_reauth","Sign in again");}
 }
 async function api(path,opt){
   opt=opt||{};
   for(let attempt=0;attempt<2;attempt++){
     const t=await tokenOk();
     const r=await fetch(API+path,{method:opt.method||"GET",headers:Object.assign({"Authorization":"Bearer "+t},opt.body?{"Content-Type":"application/json"}:{}),body:opt.body?JSON.stringify(opt.body):undefined});
-    if(r.status===401&&attempt===0){token=null;continue;}
+    if(r.status===401&&attempt===0){token=null;tokenExp=0;continue;}
     if(!r.ok){
       let m="";try{m=(await r.json()).error.message;}catch(e){}
       const code=r.status===401?"needs_reauth":r.status===403?"not_in_manifest":r.status===429?"rate_limited":r.status>=500?"upstream_error":"tool_error";
@@ -318,7 +328,7 @@ async function loadMe(){
   const t=await tokenOk();
   let email="";
   try{const u=await (await fetch("https://www.googleapis.com/oauth2/v3/userinfo",{headers:{Authorization:"Bearer "+t}})).json();email=(u.email||"").toLowerCase();me.name=u.name||"";}catch(e){}
-  me.email=email;
+  me.email=email;if(email)saveSess();
   try{
     const r=await api("/values/"+enc("Users!A2:E60"));
     const rows=r.values||[];
@@ -507,15 +517,16 @@ function chip(){
   const w=document.createElement("span");w.id="who";w.className="who";
   w.textContent=(me.name||me.email)+" · "+(me.role==="admin"?"admin":me.role==="director"?me.sport+" director":"view only");
   const b=document.createElement("button");b.className="btn sm";b.type="button";b.textContent="Sign out";
-  b.addEventListener("click",()=>{try{if(token&&window.google)google.accounts.oauth2.revoke(token,()=>{});localStorage.removeItem("ad_signed");}catch(e){}token=null;location.reload();});
+  b.addEventListener("click",()=>{try{if(token&&window.google)google.accounts.oauth2.revoke(token,()=>{});}catch(e){}clearSess();token=null;location.reload();});
   s.prepend(w);s.appendChild(b);
 }
 async function start(){
   gate(true,"");
   let auto=false;try{auto=localStorage.getItem("ad_signed")==="1";}catch(e){}
-  if(auto){
-    try{$("gmsg").textContent="Signing you in...";await requestToken(false);}catch(e){$("gmsg").textContent="";}
+  if(auto&&!token){
+    try{$("gmsg").textContent="Signing you in...";await requestToken(false);}catch(e){$("gmsg").textContent=loadSess().e?"Tap Continue to pick up where you left off.":"";}
   }
+  setInterval(()=>{if(signedIn&&token&&Date.now()>tokenExp-5*60000&&!document.hidden)requestToken(false).catch(()=>{});},60000);
   const go=async()=>{await loadMe();signedIn=true;gate(false);chip();readyRes(true);};
   if(token){try{await go();return;}catch(e){}}
   // wait for the button
