@@ -542,7 +542,7 @@ if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.ser
 "use strict";
 const me=new Proxy({},{get:(_,k)=>(window.__adMe?window.__adMe():{})[k]});
 const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M", SERVER="Google Sheets", TOOL="get_values";
-const SRC={games:"Games!A1:T400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200",bud:"Budget!A1:H60"};
+const SRC={games:"Games!A1:V400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200",bud:"Budget!A1:H60"};
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["signups","Sign-ups"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"],["inventory","Inventory"],["recurring","Recurring"]];
@@ -597,7 +597,7 @@ function pad(r,n){const o=r.slice();while(o.length<n)o.push("");return o;}
 function parseRows(key,rows){
   if(!Array.isArray(rows))rows=[];
   if(key==="games"){
-    S.games=rows.slice(1).map((r,i)=>{r=pad(r,20);return{row:i+2,id:r[0],season:r[1],sport:r[2],level:r[3],dateStr:r[4],endStr:r[5],time:r[6],opp:r[7],ha:r[8],loc:r[9],status:r[10],confirmed:r[11],band:r[12],mp:r[13],gc:r[14],df:r[15],ref:r[16],todo:r[17],links:r[18],notes:r[19],d:pd(r[4]),e:pd(r[5])};}).filter(g=>g.id||g.opp);
+    S.games=rows.slice(1).map((r,i)=>{r=pad(r,22);return{row:i+2,id:r[0],season:r[1],sport:r[2],level:r[3],dateStr:r[4],endStr:r[5],time:r[6],opp:r[7],ha:r[8],loc:r[9],status:r[10],confirmed:r[11],band:r[12],mp:r[13],gc:r[14],df:r[15],ref:r[16],todo:r[17],links:r[18],notes:r[19],gym:r[20],csrc:r[21],d:pd(r[4]),e:pd(r[5])};}).filter(g=>g.id||g.opp);
   }else if(key==="contacts"){
     S.contacts=rows.slice(1).map(r=>{r=pad(r,9);return{school:r[0],ad:r[1],email:r[2],phone:r[3],gv:r[4],bb:r[5],bs:r[6],bv:r[7],notes:r[8]};}).filter(c=>c.school);
   }else if(key==="comms"){
@@ -960,19 +960,27 @@ function budSection(){
   <h3 style="margin:18px 0 8px">Officials cost (Games tab)</h3>`;
 }
 function viewBudget(){
+  const m2=n=>"$"+(Math.round(n*100)/100).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
   const wait=loadingOrNull(["games"]);
-  if(wait)return head("Budget","Budget vs actual from the Budget tab, officials cost from the Games tab.")+budSection()+wait;
-  const by={};
-  S.games.forEach(g=>{const k=g.sport||"Blank";const o=by[k]||(by[k]={n:0,withCost:0,total:0,missing:0,months:{}});o.n++;const c=num(g.ref);
-    if(c!=null){o.withCost++;o.total+=c;if(g.d!=null){const d=dd(g.d);const mk=d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0");o.months[mk]=(o.months[mk]||0)+c;}}
-    else if(String(g.status).toLowerCase().startsWith("confirm")&&/^home/i.test(g.ha))o.missing++;});
-  const total=Object.values(by).reduce((s,o)=>s+o.total,0);
-  const months={};Object.values(by).forEach(o=>Object.entries(o.months).forEach(([k,v])=>{months[k]=(months[k]||0)+v;}));
+  const H=head("Budget","Budget vs actual from the Budget tab. Game costs (referees and gym rental) are matched from coded Zoho transactions to each game.");
+  if(wait)return H+budSection()+wait;
+  const by={},list=[];
+  S.games.forEach(g=>{if(isArch(g))return;const k=g.sport||"Blank";const o=by[k]||(by[k]={n:0,withCost:0,ref:0,gym:0,missing:0,months:{}});o.n++;
+    const r=num(g.ref)||0,y=num(g.gym)||0,c=r+y;
+    if(c>0){o.withCost++;o.ref+=r;o.gym+=y;list.push({g,r,y,c});if(g.d!=null){const d=dd(g.d);const mk=d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0");o.months[mk]=(o.months[mk]||0)+c;}}
+    else if(/^(confirm|played)/i.test(String(g.status))&&/^home/i.test(g.ha)&&(g.d==null||g.d<=todayU()))o.missing++;});
+  const V=Object.values(by),sum=f=>V.reduce((s,o)=>s+f(o),0);
+  const tRef=sum(o=>o.ref),tGym=sum(o=>o.gym),total=tRef+tGym;
+  const months={};V.forEach(o=>Object.entries(o.months).forEach(([k,v])=>{months[k]=(months[k]||0)+v;}));
   const mMax=Math.max(1,...Object.values(months));
-  return head("Budget","Budget vs actual from the Budget tab, officials cost from the Games tab. Facility fees and travel are not in the Games tab.")+budSection()+
-  `<div class="strip"><div><b>${money(total)}</b><em>Ref cost entered</em></div><div><b>${Object.values(by).reduce((s,o)=>s+o.withCost,0)}</b><em>Games with a cost</em></div><div><b>${Object.values(by).reduce((s,o)=>s+o.missing,0)}</b><em>Confirmed home games, no cost</em></div></div>
-  <div class="two"><div class="tbl-box"><table style="min-width:520px"><thead><tr><th>Sport</th><th>Games</th><th>With cost</th><th>Total</th><th>Average</th><th>Home, confirmed, no cost</th></tr></thead><tbody>${Object.entries(by).sort().map(([k,o])=>`<tr><td><b>${esc(k)}</b></td><td class="num">${o.n}</td><td class="num">${o.withCost}</td><td class="num">${money(o.total)}</td><td class="num">${o.withCost?money(o.total/o.withCost):'<span class="dim">none</span>'}</td><td class="num">${o.missing?pill(String(o.missing),"warn"):pill("0","ok")}</td></tr>`).join("")}</tbody></table></div>
-  <section class="panel"><h3>Cost by month</h3><div class="bars">${Object.keys(months).sort().map(k=>`<div class="bar m"><span>${MON[+k.slice(5)-1]} ${k.slice(2,4)}</span><i style="width:${months[k]/mMax*100}%"></i><b style="width:auto">${money(months[k])}</b></div>`).join("")||'<div class="empty">No costs are entered yet. Put them in the Ref cost column and they show up here.</div>'}</div></section></div>`;
+  list.sort((a,b)=>(a.g.d||0)-(b.g.d||0));
+  return H+budSection()+
+  `<section class="panel"><h3>Game costs</h3>
+  <div class="strip"><div><b>${m2(total)}</b><em>Game costs to date</em></div><div><b>${m2(tRef)}</b><em>Referees</em></div><div><b>${m2(tGym)}</b><em>Gym rental for games</em></div><div><b>${sum(o=>o.missing)}</b><em>Home games played, no cost yet</em></div></div>
+  <div class="tbl-box" style="margin-top:12px"><table style="min-width:560px"><thead><tr><th>Sport</th><th>Games with a cost</th><th>Referees</th><th>Gym</th><th>Total</th><th>Average per game</th></tr></thead><tbody>${Object.entries(by).filter(([k,o])=>o.withCost).sort().map(([k,o])=>`<tr><td><b>${esc(k)}</b></td><td class="num">${o.withCost}</td><td class="num">${m2(o.ref)}</td><td class="num">${m2(o.gym)}</td><td class="num"><b>${m2(o.ref+o.gym)}</b></td><td class="num">${m2((o.ref+o.gym)/o.withCost)}</td></tr>`).join("")||'<tr><td colspan="6" class="empty">No game costs yet.</td></tr>'}</tbody></table></div>
+  <p style="color:var(--muted);font-size:13px;margin:10px 0 0">Girls volleyball games at Camp Dixie have the gym cost built into the season rental, so only the 16 Oct game shows a gym cost. One referee charge or gym check covering an MS and HS/JV doubleheader is split evenly across both games. Charges not tied to a game (for example, mailed ref checks) stay in the program budget above.</p></section>
+  <section class="panel"><h3>Cost by game</h3><div class="tbl-box"><table style="min-width:640px"><thead><tr><th>Date</th><th>Sport</th><th>Level</th><th>Opponent</th><th>Referees</th><th>Gym</th><th>Total</th><th>Paid with</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.g.dateStr)}</td><td>${esc(x.g.sport)}</td><td>${esc(x.g.level)}</td><td>${esc(x.g.opp)}</td><td class="num">${x.r?m2(x.r):""}</td><td class="num">${x.y?m2(x.y):""}</td><td class="num"><b>${m2(x.c)}</b></td><td style="font-size:12.5px;color:var(--muted)">${esc(x.g.csrc||"")}</td></tr>`).join("")||'<tr><td colspan="8" class="empty">No game costs yet.</td></tr>'}</tbody></table></div></section>
+  <section class="panel"><h3>Game cost by month</h3><div class="bars">${Object.keys(months).sort().map(k=>`<div class="bar m"><span>${MON[+k.slice(5)-1]} ${k.slice(2,4)}</span><i style="width:${months[k]/mMax*100}%"></i><b style="width:auto">${m2(months[k])}</b></div>`).join("")||'<div class="empty">No game costs yet.</div>'}</div></section>`;
 }
 
 
