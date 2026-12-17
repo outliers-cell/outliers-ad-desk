@@ -994,14 +994,17 @@ function viewBudget(){
 
 /* ---------- rosters ---------- */
 function rosAge(dob){const m=String(dob||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!m)return "";const n=new Date(),b=new Date(+m[3],+m[1]-1,+m[2]);let a=n.getFullYear()-b.getFullYear();if(n.getMonth()<b.getMonth()||(n.getMonth()===b.getMonth()&&n.getDate()<b.getDate()))a--;return a;}
+function rosCut(dob){const m=String(dob||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!m)return "";const c=new Date(2026,7,1),b=new Date(+m[3],+m[1]-1,+m[2]);let a=c.getFullYear()-b.getFullYear();if(c<new Date(c.getFullYear(),b.getMonth(),b.getDate()))a--;return a;}
+function rosLevel(a){return a===""?"":a<=13?"MS":a<=16?"JV":a<=18?"Varsity":"Too old";}
 function rosDob(dob){const m=String(dob||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return m?(+m[2])+" "+MON[+m[1]-1]+" "+m[3]:esc(dob||"");}
 function viewRosters(){
   const H=head("Rosters","Upcoming teams built from tryout registrations. Player details live in the Rosters tab of the tracker Sheet.");
   const wait=loadingOrNull(["ros"]);if(wait)return H+wait;
   const R=S.ros||[];
   const teams=[
-    {sport:"Baseball",team:"MS",title:"Baseball, Middle School",sub:"Grades 6-8"},
-    {sport:"Baseball",team:"JV",title:"Baseball, JV",sub:"Grades 9-12"},
+    {sport:"Baseball",team:"MS",title:"Baseball, Middle School",sub:"Age 11-13 on 1 Aug 2026"},
+    {sport:"Baseball",team:"JV",title:"Baseball, JV",sub:"Age 14-16 on 1 Aug 2026"},
+    {sport:"Baseball",team:"Varsity",title:"Baseball, Varsity",sub:"Age 17-18 on 1 Aug 2026",hideEmpty:true},
     {sport:"Boys Volleyball",team:"Varsity",title:"Boys Volleyball, Varsity",sub:"If we pass 9 players, we split off a JV team"},
     {sport:"Boys Volleyball",team:"JV",title:"Boys Volleyball, JV",sub:"Opens once Varsity passes 9 players",hideEmpty:true}
   ];
@@ -1009,7 +1012,7 @@ function viewRosters(){
   const other=R.filter(p=>!known.has(p.sport+"|"+p.team));
   const bvb=R.filter(p=>p.sport==="Boys Volleyball").length;
   const badge=p=>{const v=String(p.dnpe||"");if(/not needed/i.test(v))return `<span style="color:var(--muted);font-size:12.5px">Not needed</span>`;const ok=/^verified/i.test(v);return `<span class="pill" style="background:${ok?"var(--okbg,#e3f4e8)":"var(--warnbg,#fdf0d8)"};color:${ok?"var(--ok,#1e7a3c)":"var(--warn,#8a5a00)"};border-radius:999px;padding:2px 8px;font-size:12px;white-space:nowrap">${esc(v||"Not checked")}</span>`;};
-  const table=list=>`<div class="tbl-box"><table style="min-width:760px"><thead><tr><th>Player</th><th>Age</th><th>Born</th><th>Parent email(s)</th><th>Homeschool</th><th>NC registered</th><th>Status</th></tr></thead><tbody>${list.map(p=>`<tr><td><b>${esc(p.name)}</b>${p.parents?`<div style="font-size:12.5px;color:var(--muted)">${esc(p.parents)}</div>`:""}</td><td class="num">${rosAge(p.dob)}</td><td style="white-space:nowrap">${rosDob(p.dob)}</td><td style="font-size:13px">${String(p.emails||"").split(/\s*,\s*/).filter(Boolean).map(e=>esc(e)).join("<br>")}</td><td>${esc(p.school)}${p.county?`<div style="font-size:12.5px;color:var(--muted)">${esc(p.county)} County</div>`:""}</td><td>${badge(p)}${p.dnpeRec?`<div style="font-size:12px;color:var(--muted);margin-top:3px">${esc(p.dnpeRec)}</div>`:""}</td><td style="font-size:13px">${esc(p.status)}${p.notes?`<div style="font-size:12px;color:var(--muted)">${esc(p.notes)}</div>`:""}</td></tr>`).join("")}</tbody></table></div>`;
+  const table=list=>`<div class="tbl-box"><table style="min-width:760px"><thead><tr><th>Player</th><th>Age</th><th>Age 1 Aug 26</th><th>Born</th><th>Parent email(s)</th><th>Homeschool</th><th>NC registered</th><th>Status</th></tr></thead><tbody>${list.map(p=>`<tr><td><b>${esc(p.name)}</b>${p.parents?`<div style="font-size:12.5px;color:var(--muted)">${esc(p.parents)}</div>`:""}</td><td class="num">${rosAge(p.dob)}</td><td class="num">${(()=>{const a=rosCut(p.dob);if(a==="")return "";const lv=rosLevel(a);const off=p.sport==="Baseball"&&lv!==p.team;return `${a}${p.sport==="Baseball"?`<div style="font-size:11.5px;color:${off?"var(--bad,#c0392b)":"var(--muted)"}">${off?"Should be "+lv:lv}</div>`:""}`;})()}</td><td style="white-space:nowrap">${rosDob(p.dob)}</td><td style="font-size:13px">${String(p.emails||"").split(/\s*,\s*/).filter(Boolean).map(e=>esc(e)).join("<br>")}</td><td>${esc(p.school)}${p.county?`<div style="font-size:12.5px;color:var(--muted)">${esc(p.county)} County</div>`:""}</td><td>${badge(p)}${p.dnpeRec?`<div style="font-size:12px;color:var(--muted);margin-top:3px">${esc(p.dnpeRec)}</div>`:""}</td><td style="font-size:13px">${esc(p.status)}${p.notes?`<div style="font-size:12px;color:var(--muted)">${esc(p.notes)}</div>`:""}</td></tr>`).join("")}</tbody></table></div>`;
   const sec=t=>{const list=R.filter(p=>p.sport===t.sport&&p.team===t.team).sort((a,b)=>String(a.name).localeCompare(String(b.name)));if(!list.length&&t.hideEmpty)return "";
     return `<section class="panel"><h3>${esc(t.title)} <span style="font-weight:400;font-size:13px;color:var(--muted)">${list.length} player${list.length===1?"":"s"} · ${esc(t.sub)}</span></h3>${list.length?table(list):'<div class="empty">No players registered yet.</div>'}</section>`;};
   const unver=R.filter(p=>p.sport==="Baseball"&&!/^verified/i.test(String(p.dnpe||""))).length;
@@ -1017,7 +1020,7 @@ function viewRosters(){
   ${bvb>9?`<div class="banner" style="margin-top:12px">Boys volleyball has ${bvb} players. Time to split off a JV team: change the Team column to JV in the Rosters tab for the players moving down.</div>`:""}
   ${teams.map(sec).join("")}
   ${other.length?`<section class="panel"><h3>Other</h3>${table(other)}</section>`:""}
-  <p style="color:var(--muted);font-size:13px">NC registered is checked for baseball only, against the NC Division of Non-Public Education home school search (dnpesys.nc.gov). Ages update automatically from the date of birth. To move a player between teams, edit the Team column in the Rosters tab of the <a href="https://docs.google.com/spreadsheets/d/${SHEET}/edit" target="_blank" rel="noopener">tracker Sheet</a>.</p>`;
+  <p style="color:var(--muted);font-size:13px">Baseball teams follow NCHEAC Handbook 2026-27, Section 3.1: age on 1 Aug 2026 sets the team (MS must not turn 14 before 1 Aug, JV must not turn 17, Varsity must not turn 19). NC registered is checked for baseball only, against the NC Division of Non-Public Education home school search (dnpesys.nc.gov). Ages update automatically from the date of birth. To move a player between teams, edit the Team column in the Rosters tab of the <a href="https://docs.google.com/spreadsheets/d/${SHEET}/edit" target="_blank" rel="noopener">tracker Sheet</a>.</p>`;
 }
 
 /* ---------- inventory ---------- */
