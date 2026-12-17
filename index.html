@@ -549,7 +549,7 @@ const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contac
 const DAY=864e5;
 
 const S={rec:[],recMsg:"",inv:[],photos:[],invPhotoSub:false,phMsg:{},budNotes:[],trans:[],su:{rows:[],log:{},errs:[],loading:false,at:0,msg:""},suSel:{},games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
-  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan",iprog:"All",istat:"Active",iq:"",icat:"All",susport:"All",sutype:"All",suq:"",suplayers:false,rprog:"All",rfreq:"All",rshow:"Active",rq:""},
+  f:{sport:"All",level:"All",status:"All",ha:"All",q:"",upcoming:true,arch:false,cq:"",tsport:"All",fxshow:"Open",fxsev:"All",fxsport:"All",strat:null,bsport:"All",weekGame:"",tkind:"plan",iprog:"All",istat:"Active",iq:"",icat:"All",susport:"All",sutype:"All",suq:"",suplayers:false,rprog:"All",rfreq:"All",rshow:"Active",rq:""},
   open:{},saveMsg:"",dirty:false,mcp:null,mcpNull:false};
 
 /* ---------- helpers ---------- */
@@ -659,6 +659,7 @@ function schoolIndex(){
   return out;
 }
 function upcoming(g){return g.d!=null&&(g.e!=null?g.e:g.d)>=todayU();}
+function isArch(g){return /^(cancel|archiv)/i.test(String(g.status||"").trim());}
 
 /* ---------- views ---------- */
 function loadingOrNull(keys){
@@ -672,7 +673,7 @@ function viewBriefing(){
   const wait=loadingOrNull(["games"]);
   if(wait)return head("Briefing","What is coming up, what is unconfirmed, and what needs you.")+wait;
   const t=todayU();
-  const up=S.games.filter(upcoming).sort(sortG);
+  const up=S.games.filter(g=>upcoming(g)&&!isArch(g)).sort(sortG);
   const next=up.filter(g=>g.d-t<=14*DAY);
   const nextList=(next.length?next:up).slice(0,8);
   const un=up.filter(g=>!String(g.status).toLowerCase().startsWith("confirm")&&g.d-t<=75*DAY).slice(0,9);
@@ -715,7 +716,8 @@ function viewSchedule(){
   const wait=loadingOrNull(["games"]);
   if(wait)return head("Schedule","Every game in the tracker.")+wait;
   const f=S.f,q=f.q.trim().toLowerCase();
-  let rows=S.games.filter(g=>(f.sport==="All"||g.sport===f.sport)&&(f.level==="All"||g.level===f.level)&&(f.status==="All"||g.status===f.status)&&(f.ha==="All"||g.ha===f.ha)&&(!f.upcoming||upcoming(g)||g.d==null)&&(!q||[g.opp,g.loc,g.notes,g.id].join(" ").toLowerCase().includes(q))).sort(sortG);
+  let rows=S.games.filter(g=>(f.sport==="All"||g.sport===f.sport)&&(f.level==="All"||g.level===f.level)&&(f.status==="All"||g.status===f.status)&&(f.ha==="All"||g.ha===f.ha)&&(!f.upcoming||upcoming(g)||g.d==null||(f.arch&&isArch(g)))&&(f.arch||!isArch(g)||(f.status!=="All"&&isArch(g)))&&(!q||[g.opp,g.loc,g.notes,g.id].join(" ").toLowerCase().includes(q))).sort(sortG);
+  const nArch=S.games.filter(isArch).length;
   const conf=rows.filter(g=>String(g.status).toLowerCase().startsWith("confirm"));
   const cov=k=>`${conf.filter(g=>String(g[k]).trim().toLowerCase()==="yes").length}/${conf.length}`;
   let html=head("Schedule",rows.length+" games shown. Click a row for notes and to-dos.",`<a href="https://docs.google.com/spreadsheets/d/${SHEET}/edit#gid=1919147228" target="_blank" rel="noopener">Open the Games tab</a>`)+
@@ -723,6 +725,7 @@ function viewSchedule(){
     ${sel("sport","Sport",["All",...sports()],f.sport)}${sel("level","Level",["All",...levels()],f.level)}${sel("status","Status",["All",...statuses()],f.status)}${sel("ha","Home / Away",["All",...uniq(S.games.map(g=>g.ha)).sort()],f.ha)}
     <label>Search<input type="search" id="f-q" data-f="q" value="${esc(f.q)}" placeholder="Opponent, venue, note"></label>
     <label class="chk"><input type="checkbox" data-f="upcoming"${f.upcoming?" checked":""}> Upcoming only</label>
+    <label class="chk"><input type="checkbox" data-f="arch"${f.arch?" checked":""}> Show archived (${nArch} cancelled)</label>
   </div>
   <div class="dim" style="font-size:13.5px">Confirmed games listed on: BAND ${cov("band")} | MaxPreps ${cov("mp")} | GameChanger ${cov("gc")} | DragonFly ${cov("df")}</div>
   <div class="tbl-box"><table><thead><tr><th>Date</th><th>Time</th><th>Team</th><th>Opponent</th><th>H/A</th><th>Location</th><th>Status</th><th>Listed on</th><th>Ref</th></tr></thead><tbody>`;
@@ -1715,7 +1718,7 @@ document.addEventListener("submit",ev=>{
 window.addEventListener("hashchange",()=>{render();window.scrollTo(0,0);});
 
 function copyBrief(btn){
-  const t=todayU(),up=S.games.filter(upcoming).sort(sortG);
+  const t=todayU(),up=S.games.filter(g=>upcoming(g)&&!isArch(g)).sort(sortG);
   const next=up.filter(g=>g.d-t<=14*DAY).slice(0,10);
   const un=up.filter(g=>!/^confirm/i.test(g.status)&&g.d-t<=75*DAY).slice(0,10);
   const wait=schoolIndex().filter(s=>s.waiting).sort((a,b)=>b.waitDays-a.waitDays).slice(0,8);
