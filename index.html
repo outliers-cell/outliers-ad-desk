@@ -542,10 +542,10 @@ if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.ser
 "use strict";
 const me=new Proxy({},{get:(_,k)=>(window.__adMe?window.__adMe():{})[k]});
 const SHEET="1pdrFTxkaBfOKv13y1E2D_qttII215H-_5kygHQHNA_M", SERVER="Google Sheets", TOOL="get_values";
-const SRC={games:"Games!A1:V400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200",bud:"Budget!A1:H60"};
+const SRC={games:"Games!A1:V400",contacts:"Contacts!A1:I150",comms:"'Comms Log'!A1:H800",ad:"'AD Status'!A1:H300",fix:"'Fix Queue'!A1:O200",bud:"Budget!A1:H60",ros:"Rosters!A1:O200"};
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["signups","Sign-ups"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"],["inventory","Inventory"],["recurring","Recurring"]];
+const VIEWS=[["briefing","Briefing"],["schedule","Schedule"],["contacts","Contacts"],["fixes","Fixes"],["strategy","Strategy"],["tasks","Tasks"],["signups","Sign-ups"],["transition","Transition"],["ask","Ask Claude"],["budget","Budget"],["rosters","Rosters"],["inventory","Inventory"],["recurring","Recurring"]];
 const DAY=864e5;
 
 const S={rec:[],recMsg:"",inv:[],photos:[],invPhotoSub:false,phMsg:{},budNotes:[],trans:[],su:{rows:[],log:{},errs:[],loading:false,at:0,msg:""},suSel:{},games:[],contacts:[],comms:[],ad:[],fix:[],loaded:{},err:{},stored:{},tasks:[],strat:{},fixes:{},fxMsg:{},armed:null,scrubreq:{},scrub:null,dbOk:false,canWrite:null,
@@ -606,6 +606,8 @@ function parseRows(key,rows){
     S.ad=rows.slice(1).map(r=>{r=pad(r,8);return{school:r[0],ad:r[1],sport:r[2],season:r[3],status:r[4],last:pd(r[5]),out:pd(r[6]),inn:pd(r[7])};}).filter(c=>c.school);
   }else if(key==="trans"){
     S.trans=rows.slice(1).map((r,i)=>{r=pad(r,12);return{row:i+2,id:r[0],kind:r[1],when:r[2],sort:r[3],title:r[4],detail:r[5],sport:r[6],lead:r[7],status:r[8]||"",source:r[9],upd:r[10],by:r[11]};}).filter(x=>x.id&&x.kind);
+  }else if(key==="ros"){
+    S.ros=rows.slice(1).map((r,i)=>{r=pad(r,15);return{row:i+2,sport:r[0],team:r[1],name:r[2],dob:r[3],grade:r[4],parents:r[5],emails:r[6],school:r[7],county:r[8],dnpe:r[9],dnpeRec:r[10],status:r[11],reg:r[12],key:r[13],notes:r[14]};}).filter(x=>x.name);
   }else if(key==="bud"){
     const f=v=>{const x=parseFloat(String(v).replace(/[^0-9.\-]/g,""));return isNaN(x)?null:x;};
     const prog=[],notes=[];let inNotes=false;
@@ -989,6 +991,34 @@ function viewBudget(){
 }
 
 
+
+/* ---------- rosters ---------- */
+function rosAge(dob){const m=String(dob||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!m)return "";const n=new Date(),b=new Date(+m[3],+m[1]-1,+m[2]);let a=n.getFullYear()-b.getFullYear();if(n.getMonth()<b.getMonth()||(n.getMonth()===b.getMonth()&&n.getDate()<b.getDate()))a--;return a;}
+function rosDob(dob){const m=String(dob||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return m?(+m[2])+" "+MON[+m[1]-1]+" "+m[3]:esc(dob||"");}
+function viewRosters(){
+  const H=head("Rosters","Upcoming teams built from tryout registrations. Player details live in the Rosters tab of the tracker Sheet.");
+  const wait=loadingOrNull(["ros"]);if(wait)return H+wait;
+  const R=S.ros||[];
+  const teams=[
+    {sport:"Baseball",team:"MS",title:"Baseball, Middle School",sub:"Grades 6-8"},
+    {sport:"Baseball",team:"JV",title:"Baseball, JV",sub:"Grades 9-12"},
+    {sport:"Boys Volleyball",team:"Varsity",title:"Boys Volleyball, Varsity",sub:"If we pass 9 players, we split off a JV team"},
+    {sport:"Boys Volleyball",team:"JV",title:"Boys Volleyball, JV",sub:"Opens once Varsity passes 9 players",hideEmpty:true}
+  ];
+  const known=new Set(teams.map(t=>t.sport+"|"+t.team));
+  const other=R.filter(p=>!known.has(p.sport+"|"+p.team));
+  const bvb=R.filter(p=>p.sport==="Boys Volleyball").length;
+  const badge=p=>{const v=String(p.dnpe||"");if(/not needed/i.test(v))return `<span style="color:var(--muted);font-size:12.5px">Not needed</span>`;const ok=/^verified/i.test(v);return `<span class="pill" style="background:${ok?"var(--okbg,#e3f4e8)":"var(--warnbg,#fdf0d8)"};color:${ok?"var(--ok,#1e7a3c)":"var(--warn,#8a5a00)"};border-radius:999px;padding:2px 8px;font-size:12px;white-space:nowrap">${esc(v||"Not checked")}</span>`;};
+  const table=list=>`<div class="tbl-box"><table style="min-width:760px"><thead><tr><th>Player</th><th>Age</th><th>Born</th><th>Parent email(s)</th><th>Homeschool</th><th>NC registered</th><th>Status</th></tr></thead><tbody>${list.map(p=>`<tr><td><b>${esc(p.name)}</b>${p.parents?`<div style="font-size:12.5px;color:var(--muted)">${esc(p.parents)}</div>`:""}</td><td class="num">${rosAge(p.dob)}</td><td style="white-space:nowrap">${rosDob(p.dob)}</td><td style="font-size:13px">${String(p.emails||"").split(/\s*,\s*/).filter(Boolean).map(e=>esc(e)).join("<br>")}</td><td>${esc(p.school)}${p.county?`<div style="font-size:12.5px;color:var(--muted)">${esc(p.county)} County</div>`:""}</td><td>${badge(p)}${p.dnpeRec?`<div style="font-size:12px;color:var(--muted);margin-top:3px">${esc(p.dnpeRec)}</div>`:""}</td><td style="font-size:13px">${esc(p.status)}${p.notes?`<div style="font-size:12px;color:var(--muted)">${esc(p.notes)}</div>`:""}</td></tr>`).join("")}</tbody></table></div>`;
+  const sec=t=>{const list=R.filter(p=>p.sport===t.sport&&p.team===t.team).sort((a,b)=>String(a.name).localeCompare(String(b.name)));if(!list.length&&t.hideEmpty)return "";
+    return `<section class="panel"><h3>${esc(t.title)} <span style="font-weight:400;font-size:13px;color:var(--muted)">${list.length} player${list.length===1?"":"s"} · ${esc(t.sub)}</span></h3>${list.length?table(list):'<div class="empty">No players registered yet.</div>'}</section>`;};
+  const unver=R.filter(p=>p.sport==="Baseball"&&!/^verified/i.test(String(p.dnpe||""))).length;
+  return H+`<div class="strip"><div><b>${R.filter(p=>p.sport==="Baseball").length}</b><em>Baseball players</em></div><div><b>${bvb}</b><em>Boys volleyball players</em></div><div><b>${unver}</b><em>Baseball homeschools not verified</em></div></div>
+  ${bvb>9?`<div class="banner" style="margin-top:12px">Boys volleyball has ${bvb} players. Time to split off a JV team: change the Team column to JV in the Rosters tab for the players moving down.</div>`:""}
+  ${teams.map(sec).join("")}
+  ${other.length?`<section class="panel"><h3>Other</h3>${table(other)}</section>`:""}
+  <p style="color:var(--muted);font-size:13px">NC registered is checked for baseball only, against the NC Division of Non-Public Education home school search (dnpesys.nc.gov). Ages update automatically from the date of birth. To move a player between teams, edit the Team column in the Rosters tab of the <a href="https://docs.google.com/spreadsheets/d/${SHEET}/edit" target="_blank" rel="noopener">tracker Sheet</a>.</p>`;
+}
 
 /* ---------- inventory ---------- */
 const PROGRAMS=["Basketball","Girls Volleyball","Boys Volleyball","Baseball","Fundraising","Admin"];
@@ -1441,7 +1471,7 @@ function curView(){const h=(location.hash||"").replace("#","");return VIEWS.some
 function render(){
   const v=curView();
   $("nav").innerHTML=VIEWS.map(x=>`<a href="#${x[0]}" class="${x[0]===v?"on":""}"${x[0]===v?' aria-current="page"':""}>${x[1]}</a>`).join("");
-  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,signups:viewSignups,transition:viewTransition,ask:viewAsk,budget:viewBudget,inventory:viewInventory,recurring:viewRecurring}[v];
+  const fn={briefing:viewBriefing,schedule:viewSchedule,contacts:viewContacts,fixes:viewFixes,strategy:viewStrategy,tasks:viewTasks,signups:viewSignups,transition:viewTransition,ask:viewAsk,budget:viewBudget,rosters:viewRosters,inventory:viewInventory,recurring:viewRecurring}[v];
   let html="";try{html=fn();}catch(e){html=`<div class="banner bad">This section hit an error: ${esc(e.message)}</div>`;}
   $("main").innerHTML=html;
   renderBanners();
